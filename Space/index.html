@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#090f1d" />
+    <title>Sidereal · Earth Sky Atlas</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230c1421'/%3E%3Cpath d='m16 3 3 10 10 3-10 3-3 10-3-10-10-3 10-3Z' fill='%23e6c891'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="assets/astronomy.min.js"></script>
+    <script defer src="assets/constellations.js"></script>
+    <script defer src="assets/horizon.js"></script>
+    <script defer src="catalog.js"></script>
+    <script defer src="world.js"></script>
+    <script defer src="study.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <symbol id="i-catalog" viewBox="0 0 24 24">
+          <path
+            d="M4 5.5c3.2-.8 5.7-.4 8 1.3 2.3-1.7 4.8-2.1 8-1.3v13c-3.2-.8-5.7-.4-8 1.3-2.3-1.7-4.8-2.1-8-1.3zM12 7v12"
+          />
+        </symbol>
+        <symbol id="i-settings" viewBox="0 0 24 24">
+          <path d="M3 7h8m5 0h5M3 17h3m5 0h10" />
+          <circle cx="13.5" cy="7" r="2.5" />
+          <circle cx="8.5" cy="17" r="2.5" />
+        </symbol>
+        <symbol id="i-eye" viewBox="0 0 24 24">
+          <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z" />
+          <circle cx="12" cy="12" r="2.8" />
+        </symbol>
+        <symbol id="i-pin" viewBox="0 0 24 24">
+          <path d="M19 9.5c0 5.1-7 11.6-7 11.6S5 14.6 5 9.5a7 7 0 0 1 14 0Z" />
+          <circle cx="12" cy="9.5" r="2.5" />
+        </symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.2" />
+          <path d="M12 7v5l3.3 2" />
+        </symbol>
+        <symbol id="i-cross" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></symbol>
+        <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></symbol>
+        <symbol id="i-forward" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></symbol>
+        <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6" /></symbol>
+        <symbol id="i-expand" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9" /></symbol>
+        <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24">
+          <path d="M8.5 6.5v11M15.5 6.5v11" stroke-width="3.2" />
+        </symbol>
+        <symbol id="i-play" viewBox="0 0 24 24">
+          <path d="m8 5 11 7-11 7z" fill="currentColor" stroke="none" />
+        </symbol>
+        <symbol id="i-search" viewBox="0 0 24 24">
+          <circle cx="10.5" cy="10.5" r="6" />
+          <path d="m15 15 5 5" />
+        </symbol>
+        <symbol id="i-aim" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="6.5" />
+          <path d="M12 2v5m0 10v5M2 12h5m10 0h5" />
+          <circle cx="12" cy="12" r="1" fill="currentColor" />
+        </symbol>
+        <symbol id="i-hand" viewBox="0 0 24 24">
+          <path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3" />
+        </symbol>
+        <symbol id="i-wheel" viewBox="0 0 24 24">
+          <rect x="6" y="2.5" width="12" height="19" rx="6" />
+          <path d="M12 6v4" />
+        </symbol>
+        <symbol id="i-star" viewBox="0 0 24 24">
+          <path d="m12 2 2.3 7.7L22 12l-7.7 2.3L12 22l-2.3-7.7L2 12l7.7-2.3z" />
+        </symbol>
+        <symbol id="i-globe" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <ellipse cx="12" cy="12" rx="4.5" ry="9" />
+          <path d="M3.4 9h17.2M3.4 15h17.2" />
+        </symbol>
+      </defs>
+    </svg>
+    <main id="atlas" aria-label="Interactive Earth sky atlas">
+      <div id="skyWindow" class="projection" aria-hidden="true">
+        <div id="skyCube" class="cube"></div>
+      </div>
+      <canvas id="guides" aria-hidden="true"></canvas>
+      <div id="daylight" aria-hidden="true"></div>
+      <div id="groundWindow" class="projection" aria-hidden="true">
+        <div id="groundCube" class="cube"></div>
+      </div>
+      <div id="flatGround" aria-hidden="true"></div>
+      <div
+        id="skyInput"
+        tabindex="0"
+        aria-label="Night sky. Drag or use arrow keys to look around. Scroll or use plus and minus to zoom."
+      ></div>
+      <div id="vignette" aria-hidden="true"></div>
+      <div id="markers" aria-label="Sky objects"></div>
+
+      <section id="study" hidden aria-label="Object close-up">
+        <div
+          id="studyStage"
+          tabindex="0"
+          aria-label="Object close-up. Drag to inspect and scroll to zoom."
+        >
+          <div id="plateHalo"></div>
+          <img id="photo" draggable="false" alt="" />
+          <canvas id="globe" aria-hidden="true"></canvas>
+        </div>
+        <div id="studyShade"></div>
+        <article class="study-copy">
+          <button id="backSky" class="text-action">
+            <svg><use href="#i-back" /></svg> Back to sky
+          </button>
+          <div id="studyCategory" class="eyebrow"></div>
+          <h1 id="studyName"></h1>
+          <p id="studyIntro"></p>
+          <dl id="studyFacts"></dl>
+          <h2 id="studyNote"></h2>
+          <p id="studyDetail"></p>
+        </article>
+        <div id="plateCaption"></div>
+      </section>
+
+      <header class="topbar chrome">
+        <div class="brand" aria-label="Sidereal, Earth sky atlas">
+          <svg class="brand-mark" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+            <circle
+              cx="24"
+              cy="24"
+              r="15"
+              stroke="currentColor"
+              stroke-width=".9"
+              stroke-dasharray="47 6 36 8"
+            />
+            <ellipse
+              cx="24"
+              cy="24"
+              rx="22"
+              ry="7.4"
+              transform="rotate(-38 24 24)"
+              stroke="currentColor"
+              stroke-width="1.15"
+            />
+            <path
+              d="m24 10 2.4 11.3L37 24l-10.6 2.4L24 38l-2.3-11.6L11 24l10.7-2.7Z"
+              fill="currentColor"
+            />
+            <circle cx="38.8" cy="10" r="1.8" fill="currentColor" />
+          </svg>
+          <span class="wordmark">Sidereal</span><span class="brand-sub">Earth sky atlas</span>
+        </div>
+        <nav aria-label="Atlas controls">
+          <button id="catalogBtn" class="control catalog-btn" aria-expanded="false">
+            <svg><use href="#i-catalog" /></svg><span>Object catalog</span>
+          </button>
+          <button
+            id="settingsBtn"
+            class="control icon"
+            title="Sky settings"
+            aria-label="Sky settings"
+            aria-expanded="false"
+          >
+            <svg><use href="#i-settings" /></svg>
+          </button>
+          <button
+            id="hideBtn"
+            class="control icon"
+            title="Hide interface (H)"
+            aria-label="Hide interface"
+          >
+            <svg><use href="#i-eye" /></svg>
+          </button>
+        </nav>
+      </header>
+      <section id="feature" class="chrome">
+        <div class="eyebrow">
+          <span class="gold-line"></span><span id="kindLabel">Galaxy</span><i></i
+          ><span id="featureCode">Galactic center</span>
+        </div>
+        <h1 id="featureName">The <em>Milky Way</em></h1>
+        <p id="featureIntro"></p>
+        <div class="feature-actions">
+          <button id="closerBtn" class="primary">
+            Look closer <svg><use href="#i-expand" /></svg>
+          </button>
+          <button id="findBtn" class="text-action" title="Center this object in the sky">
+            <svg><use href="#i-aim" /></svg><span>Locate</span>
+          </button>
+        </div>
+        <button id="transitBtn" class="transit" hidden></button>
+      </section>
+      <div id="bearing" class="chrome" aria-label="Viewing direction">
+        <span class="compass-caption"
+          ><span class="gold-dot"></span><b id="bearingText">South</b><span id="degreeText"></span
+        ></span>
+        <div class="compass-rule"><canvas id="compass"></canvas></div>
+      </div>
+      <footer class="footer chrome">
+        <div class="foot-left">
+          <button id="siteBtn" class="foot-block" aria-expanded="false">
+            <svg><use href="#i-pin" /></svg
+            ><span><small>Observing site</small><strong id="siteText">Big Bend, Texas</strong></span
+            ><svg class="tiny"><use href="#i-chevron" /></svg>
+          </button>
+          <div class="separator"></div>
+          <button id="timeBtn" class="foot-block" aria-expanded="false">
+            <svg><use href="#i-clock" /></svg
+            ><span><small id="dateText">Simulation time</small><strong id="timeText"></strong></span
+            ><svg class="tiny"><use href="#i-chevron" /></svg>
+          </button>
+          <div class="playback">
+            <button id="playBtn" class="small-icon" aria-label="Pause time" title="Pause time">
+              <svg><use href="#i-pause" /></svg></button
+            ><button id="speedBtn" title="Change time speed" aria-label="Change time speed">
+              60×
+            </button>
+          </div>
+        </div>
+        <div class="foot-right">
+          <div class="hints">
+            <span
+              ><svg><use href="#i-hand" /></svg><span id="dragHint">Drag to look</span></span
+            ><span
+              ><svg><use href="#i-wheel" /></svg>Scroll to zoom</span
+            >
+          </div>
+          <div class="zoom">
+            <button id="zoomOut" aria-label="Zoom out" title="Zoom out">
+              <svg><use href="#i-minus" /></svg></button
+            ><button id="zoomReset" title="Reset zoom" aria-label="Reset zoom">1.0×</button
+            ><button id="zoomIn" aria-label="Zoom in" title="Zoom in">
+              <svg><use href="#i-plus" /></svg>
+            </button>
+          </div>
+        </div>
+      </footer>
+      <button
+        id="revealBtn"
+        class="control icon"
+        hidden
+        title="Show interface (H)"
+        aria-label="Show interface"
+      >
+        <svg><use href="#i-eye" /></svg>
+      </button>
+      <aside id="panel" tabindex="-1" hidden aria-labelledby="panelTitle">
+        <div class="panel-head">
+          <h2 id="panelTitle"></h2>
+          <button class="small-icon" id="closePanel" aria-label="Close panel">
+            <svg><use href="#i-cross" /></svg>
+          </button>
+        </div>
+        <div id="panelBody"></div>
+      </aside>
+      <div id="toast" role="status"></div>
+    </main>
+  </body>
+</html>

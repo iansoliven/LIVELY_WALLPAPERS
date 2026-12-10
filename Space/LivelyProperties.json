@@ -1,0 +1,10 @@
+{
+  "speed": { "type": "dropdown", "text": "Time flow", "value": 1, "items": ["Real time", "1 minute per second", "10 minutes per second", "1 hour per second", "Season sweep"] },
+  "quality": { "type": "dropdown", "text": "Sky detail", "value": 0, "items": ["Automatic (native 4K on UHD displays)", "Full detail", "Lightweight"] },
+  "fps": { "type": "dropdown", "text": "Animation frame limit", "value": 1, "items": ["15 fps", "30 fps", "60 fps"] },
+  "labels": { "type": "checkbox", "text": "Object labels", "value": true },
+  "lines": { "type": "checkbox", "text": "Constellation lines", "value": true },
+  "terrain": { "type": "checkbox", "text": "Big Bend mountain horizon", "value": true },
+  "atmosphere": { "type": "checkbox", "text": "Daylight", "value": true },
+  "fade": { "type": "checkbox", "text": "Fade controls after one idle minute", "value": true }
+}
