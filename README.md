@@ -13,6 +13,8 @@ For a standalone preview, clone the repository and open `Space/index.html` in Ed
 
 ## Explore
 
-Drag to look around. Click or drag the zoom slider in the bottom bar to change magnification. Click a sky label and choose **Look closer**, or open **Object catalog** to explore 22 planets, stars, galaxies, and other objects. Use the clock to watch the sky turn or choose **Season sweep** to see how your view changes through the year.
+Click or tap any of the 22 sky labels to open a popup beside the object. Each popup shows a short field note, the distance from Earth, and the object's altitude above or below your horizon. For the Milky Way, the distance is measured to the galactic center. Choose **Look closer** to explore the object or **Locate** to follow it as Earth turns.
+
+Drag to look around and use the bottom slider to zoom. **Object catalog** includes objects below your horizon. Use the clock to watch the sky turn or choose **Season sweep** to follow the changing seasons.
 
 [Controls and observing guide](Space/README.md) · [Full-resolution 4K preview](Sidereal-4K.jpg) · [Image and data credits](Space/CREDITS.md)

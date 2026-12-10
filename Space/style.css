@@ -217,11 +217,13 @@ svg {
 }
 .pin.active {
   color: #f5d7a4;
+}
+.pin.wide {
   font-size: 0.84rem;
   font-weight: 550;
   letter-spacing: 0.035em;
 }
-.pin.active .seed {
+.pin.wide .seed {
   width: 1.65rem;
   height: 1.65rem;
   border: 1px solid rgba(234, 204, 153, 0.67);
@@ -235,12 +237,12 @@ svg {
   border: 0;
   background: #f7d59a;
 }
-.pin.active .pin-name {
+.pin.wide .pin-name {
   display: flex;
   align-items: center;
   padding: 0 0.2rem 0 0;
 }
-.pin.active .pin-name::before {
+.pin.wide .pin-name::before {
   content: "";
   width: 1.45rem;
   height: 1px;
@@ -401,6 +403,90 @@ p {
   line-height: 1.52;
   max-width: 26rem;
   text-wrap: pretty;
+}
+#featureThumb,
+#closeObject,
+#popupFacts {
+  display: none;
+}
+#feature[role="dialog"] {
+  z-index: 10;
+  inset: 0 auto auto 0;
+  width: min(22rem, calc(100% - 1.5rem));
+  padding: 1rem 1.12rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  background: linear-gradient(135deg, #1b2431fa, #101722fa 70%);
+  border: 1px solid #b3a48b77;
+  border-radius: 0.72rem;
+  box-shadow: 0 0.65rem 2rem #03070f75;
+  text-shadow: none;
+  pointer-events: auto;
+}
+#feature[role="dialog"] .feature-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.72rem;
+  margin-bottom: 0.72rem;
+}
+#feature[role="dialog"] #featureThumb {
+  display: flex;
+}
+#featureThumb img,
+#featureThumb .star-thumb {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 0.4rem;
+  object-fit: cover;
+}
+#feature[role="dialog"] #closeObject {
+  display: grid;
+  align-self: start;
+  color: var(--muted);
+}
+#feature[role="dialog"] .eyebrow {
+  flex-wrap: wrap;
+  gap: 0.37rem;
+  font-size: 0.58rem;
+  letter-spacing: 0.1em;
+}
+#feature[role="dialog"] .gold-line {
+  display: none;
+}
+#feature[role="dialog"] h1 {
+  margin: 0.18rem 0 0;
+  font-size: 2.18rem;
+}
+#feature[role="dialog"] p {
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+#feature[role="dialog"] #popupFacts {
+  display: grid;
+  gap: 0.34rem;
+  margin: 0.72rem 0 0;
+  padding-top: 0.62rem;
+  border-top: 1px solid var(--hair);
+  font-size: 0.73rem;
+  line-height: 1.4;
+}
+#popupFacts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.55rem;
+}
+#popupFacts dt {
+  color: var(--muted);
+}
+#popupFacts dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#feature[role="dialog"] .feature-actions {
+  margin-top: 0.8rem;
 }
 .feature-actions {
   display: flex;

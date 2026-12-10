@@ -297,8 +297,11 @@ const Sky = (() => {
       name.textContent = obj.id === "milkyway" ? "Galactic center" : obj.name.replace(/^The /, "");
       el.append(dotEl, name);
       el.setAttribute("aria-label", "Select " + obj.name);
-      el.title = obj.name + " · double-click for close-up";
-      el.onclick = () => onSelect(obj);
+      el.setAttribute("aria-haspopup", "dialog");
+      el.setAttribute("aria-controls", "feature");
+      el.setAttribute("aria-expanded", "false");
+      el.title = obj.name + " · click for details, double-click for close-up";
+      el.onclick = (e) => onSelect(obj, el, e.detail === 0);
       el.ondblclick = () => onStudy(obj);
       $("markers").append(el);
       pins.set(obj.id, el);
@@ -307,9 +310,12 @@ const Sky = (() => {
   function updateMarkers(state) {
     const boxes = [],
       rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const feature = $("feature").getBoundingClientRect();
+    const featureEl = $("feature");
+    const feature =
+      featureEl.getAttribute("role") === "dialog" ? null : featureEl.getBoundingClientRect();
     const markerBottom = footer.getBoundingClientRect().top - 0.85 * rem;
     const ordered = [state.selected, ...ATLAS.filter((o) => o !== state.selected)];
+    let selectedAnchor = null;
     for (const obj of ordered) {
       const el = pins.get(obj.id),
         p = positions.get(obj.id),
@@ -318,9 +324,10 @@ const Sky = (() => {
         state.labels && !state.study && !state.quiet && visibility(state, p)
           ? project(p.local)
           : null;
-      const r = active ? 0.825 * rem : 0.5 * rem;
-      const w =
-        (obj.id === "milkyway" ? 14 : obj.name.length) * 0.45 * rem + (active ? 3.6 : 1.2) * rem;
+      const nameWidth = (obj.id === "milkyway" ? 14 : obj.name.length) * 0.45 * rem;
+      const wide = active && screen && screen.x + nameWidth + 3.6 * rem <= width - 0.6 * rem;
+      const r = (wide ? 0.825 : 0.5) * rem;
+      const w = nameWidth + (wide ? 3.6 : 1.2) * rem;
       if (
         screen &&
         (screen.x < rem ||
@@ -331,6 +338,7 @@ const Sky = (() => {
         screen = null;
       if (
         screen &&
+        feature &&
         screen.x < feature.right + 0.4 * rem &&
         screen.x + w > feature.left &&
         screen.y > feature.top - 0.5 * rem &&
@@ -348,6 +356,8 @@ const Sky = (() => {
       el.hidden = !screen;
       if (screen) {
         el.classList.toggle("active", active);
+        el.classList.toggle("wide", Boolean(wide));
+        if (active) selectedAnchor = screen;
         el.style.transform =
           "translate(" +
           Math.round((screen.x - r) * 10) / 10 +
@@ -357,6 +367,7 @@ const Sky = (() => {
         boxes.push({ x: screen.x, y: screen.y, w });
       }
     }
+    return selectedAnchor;
   }
   function drawBodies(state) {
     const sun = positions.get("sun").local;
@@ -534,12 +545,13 @@ const Sky = (() => {
     }
     textureQuality(state, now);
     drawGuides(state, now, moving);
-    updateMarkers(state);
+    const selectedAnchor = updateMarkers(state);
     const s = state.az.toFixed(1) + "/" + width + "/" + state.quiet;
     if (s !== sceneStamp) {
       sceneStamp = s;
       drawCompass(state.az);
     }
+    return selectedAnchor;
   }
   return {
     RAD,

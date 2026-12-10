@@ -79,6 +79,8 @@
     siteFormats = null,
     customSite = null;
   let lastFeatureVisibility = null;
+  const feature = $("feature");
+  let popup = null;
   const hexNumber = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
   function displayPrefs() {
     try {
@@ -157,15 +159,16 @@
     $("atlas").classList.toggle("idle-quiet", mode === "idle");
     $("revealBtn").hidden = !state.quiet;
     if (state.quiet && panel) closePanel();
+    if (state.quiet) closeObjectPopup(false);
     if (state.quiet && document.activeElement?.closest(".chrome")) document.activeElement.blur();
     redraw();
   }
   function activity() {
     if (quietReason === "idle") setQuiet("");
     clearTimeout(idleTimer);
-    if (state.fade && !state.quiet && !panel && !state.study)
+    if (state.fade && !state.quiet && !panel && !state.study && !popup)
       idleTimer = setTimeout(() => {
-        if (!panel && !state.study && !document.hidden) setQuiet("idle");
+        if (!panel && !state.study && !popup && !document.hidden) setQuiet("idle");
       }, 60000);
   }
   function astronomicalTime() {
@@ -245,10 +248,100 @@
       (Sky.visibility(state, p) ? "Above horizon" : p.alt < 0 ? "Below horizon" : "Behind terrain")
     );
   }
+  function distanceLabel(obj) {
+    return obj.id === "milkyway" ? "To galactic center" : "Distance from Earth";
+  }
+  function refreshPopupFacts() {
+    $("popupDistance").textContent = distanceText(state.selected);
+    $("popupAltitude").textContent = visibilityText(state.selected);
+  }
+  function positionObjectPopup(anchor) {
+    if (!popup) return;
+    // Keep the last anchor while the pointer is on the card or the marker is out of view.
+    if (anchor && !popup.hovered) popup.anchor = anchor;
+    if (popup.hovered && popup.bounds) return;
+    if (!popup.bounds) {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const edge = 0.75 * rem;
+      const top = document.querySelector(".topbar").getBoundingClientRect().bottom;
+      const bottom = document.querySelector(".footer").getBoundingClientRect().top - edge;
+      feature.style.maxHeight = Math.max(0, bottom - top) + "px";
+      popup.bounds = {
+        edge, top, bottom,
+        gap: 1.35 * rem,
+        width: feature.offsetWidth,
+        height: feature.offsetHeight,
+        pinWidth: popup.pin.offsetWidth,
+      };
+    }
+    const { edge, top, bottom, gap, width, height, pinWidth } = popup.bounds;
+    const { x, y } = popup.anchor;
+    let left = x - gap;
+    let upper = y + gap;
+    if (upper + height > bottom) {
+      if (y - gap - height >= top) upper = y - gap - height;
+      else {
+        // On short displays leave the marker beside the card when space permits.
+        left = x - gap - width >= edge ? x - gap - width : x + pinWidth + edge;
+        upper = y - height / 2;
+      }
+    }
+    left = Math.round(Sky.clamp(left, edge, innerWidth - edge - width));
+    upper = Math.round(Sky.clamp(upper, top, bottom - height));
+    feature.style.transform = "translate(" + left + "px," + upper + "px)";
+  }
+  function openObjectPopup(obj, pin, keyboard) {
+    if (panel) closePanel(false);
+    if (popup?.pin !== pin) {
+      const seed = pin.firstElementChild.getBoundingClientRect();
+      popup?.pin.setAttribute("aria-expanded", "false");
+      popup = { pin, anchor: { x: seed.left + seed.width / 2, y: seed.top + seed.height / 2 } };
+      clearTimeout(idleTimer);
+      selectObject(obj);
+      feature.setAttribute("role", "dialog");
+      pin.setAttribute("aria-expanded", "true");
+      $("transitBtn").hidden = true;
+      $("featureThumb").replaceChildren(objectThumbnail(obj));
+      $("popupDistanceLabel").textContent = distanceLabel(obj);
+      refreshPopupFacts();
+      feature.scrollTop = 0;
+      positionObjectPopup();
+    }
+    if (keyboard) $("closeObject").focus({ preventScroll: true });
+  }
+  function closeObjectPopup(restore = true) {
+    if (!popup) return;
+    const pin = popup.pin;
+    popup = null;
+    pin.setAttribute("aria-expanded", "false");
+    feature.removeAttribute("role");
+    feature.style.removeProperty("transform");
+    feature.style.removeProperty("max-height");
+    if (restore) (pin.hidden ? $("skyInput") : pin).focus({ preventScroll: true });
+    requestView();
+    if (!state.quiet) activity();
+  }
+  const popupResize = new ResizeObserver(() => {
+    if (popup) {
+      popup.bounds = null;
+      positionObjectPopup();
+    }
+  });
+  for (const el of [feature, document.querySelector(".topbar"), document.querySelector(".footer")])
+    popupResize.observe(el);
+  feature.addEventListener("pointerenter", () => {
+    if (popup) popup.hovered = true;
+  });
+  feature.addEventListener("pointerleave", () => {
+    if (popup) {
+      popup.hovered = false;
+      requestView();
+    }
+  });
   function refreshStudyFacts() {
     const obj = state.selected;
     const facts = [
-      [obj.id === "milkyway" ? "To galactic center" : "Distance from Earth", distanceText(obj)],
+      [distanceLabel(obj), distanceText(obj)],
       ...obj.facts,
       ["Local altitude", visibilityText(obj)],
     ];
@@ -266,6 +359,7 @@
   }
   function openStudy(obj) {
     endGestures();
+    closeObjectPopup(false);
     if (panel) closePanel(false);
     if (state.quiet) setQuiet("");
     selectObject(obj);
@@ -361,6 +455,7 @@
       .querySelector("use")
       .setAttribute("href", state.playing ? "#i-pause" : "#i-play");
     syncZoomControls();
+    if (popup) refreshPopupFacts();
     const p = Sky.positions.get(state.selected.id);
     if (p) {
       const status = Sky.visibility(state, p)
@@ -415,7 +510,10 @@
         state.alt = Sky.clamp(p.alt, -5, 89.8);
       }
       if (state.study) ObjectStudy.draw(now, state.playing);
-      else Sky.paint(state, now, moving || fast);
+      else {
+        const anchor = Sky.paint(state, now, moving || fast);
+        if (popup) positionObjectPopup(anchor);
+      }
       viewChanged = false;
       if (now - lastHud > 230) {
         updateHUD();
@@ -447,6 +545,7 @@
     activity();
   }
   function openPanel(which, opener) {
+    closeObjectPopup(false);
     if (panel === which) {
       closePanel();
       return;
@@ -520,6 +619,19 @@
     }
     renderResults();
   }
+  function objectThumbnail(obj) {
+    if (obj.body || obj.kind === "Galaxy") {
+      const img = new Image();
+      img.alt = "";
+      img.src = "assets/thumbs/" + obj.plate + (obj.kind === "Galaxy" ? ".jpg" : ".webp");
+      return img;
+    }
+    const star = document.createElement("span");
+    star.className = "star-thumb";
+    star.style.setProperty("--c", obj.tint);
+    star.innerHTML = icon("star");
+    return star;
+  }
   function renderResults() {
     const results = $("results");
     results.replaceChildren();
@@ -546,18 +658,7 @@
       });
       b.dataset.object = o.id;
       b.title = "Explore " + o.name;
-      if (o.body || o.kind === "Galaxy") {
-        const im = new Image();
-        im.alt = "";
-        im.src = "assets/thumbs/" + o.plate + (o.kind === "Galaxy" ? ".jpg" : ".webp");
-        b.append(im);
-      } else {
-        const t = document.createElement("span");
-        t.className = "star-thumb";
-        t.style.setProperty("--c", o.tint);
-        t.innerHTML = icon("star");
-        b.append(t);
-      }
+      b.append(objectThumbnail(o));
       const text = document.createElement("span"),
         n = document.createElement("strong"),
         c = document.createElement("small");
@@ -843,7 +944,10 @@
     if (!g.moved) {
       if (Math.hypot(x - g.startX, y - g.startY) < 3) return;
       g.moved = true;
-      if (g.mode === "sky") detach();
+      if (g.mode === "sky") {
+        closeObjectPopup(false);
+        detach();
+      }
     }
     const dx = x - g.x, dy = y - g.y;
     g.x = x;
@@ -951,10 +1055,8 @@
     zoom(Math.exp(-delta * 0.00165), e.target.closest(".zoom") ? null : { x: e.clientX, y: e.clientY });
   }, { passive: false });
 
-  Sky.makeMarkers((obj) => {
-    if (panel) closePanel(false);
-    selectObject(obj);
-  }, openStudy);
+  Sky.makeMarkers(openObjectPopup, openStudy);
+  $("closeObject").onclick = () => closeObjectPopup();
   $("catalogBtn").onclick = () => openPanel("catalog", $("catalogBtn"));
   $("settingsBtn").onclick = () => openPanel("settings", $("settingsBtn"));
   $("siteBtn").onclick = () => openPanel("site", $("siteBtn"));
@@ -983,6 +1085,7 @@
   document.addEventListener("pointerdown", activity, { passive: true });
   document.addEventListener("focusin", activity);
   document.addEventListener("pointerdown", (e) => {
+    if (popup && !e.target.closest("#feature,.pin")) closeObjectPopup(false);
     if (
       panel &&
       !e.target.closest("#panel,.topbar,.footer") &&
@@ -995,6 +1098,7 @@
     activity();
     if (e.key === "Escape") {
       if (panel) closePanel();
+      else if (popup) closeObjectPopup();
       else if (state.quiet) setQuiet("");
       else if (state.study) backToSky();
       else {
@@ -1065,10 +1169,12 @@
     const style = document.documentElement.style;
     if (style.getPropertyValue("--taskbar-height") !== pixels) {
       style.setProperty("--taskbar-height", pixels);
+      if (popup) popup.bounds = null;
       redraw();
     }
   }
   function resize() {
+    if (popup) popup.bounds = null;
     updateTaskbarInset();
     Sky.size();
     redraw();
@@ -1134,6 +1240,7 @@
       default:
         return;
     }
+    if (!state.labels) closeObjectPopup(false);
     if (panel === "settings") settingsPanel();
     activity();
     redraw();

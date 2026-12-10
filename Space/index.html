@@ -176,13 +176,25 @@
           </button>
         </nav>
       </header>
-      <section id="feature" class="chrome">
-        <div class="eyebrow">
-          <span class="gold-line"></span><span id="kindLabel">Galaxy</span><i></i
-          ><span id="featureCode">Galactic center</span>
+      <section id="feature" class="chrome" aria-labelledby="featureName">
+        <div class="feature-heading">
+          <span id="featureThumb" aria-hidden="true"></span>
+          <div>
+            <div class="eyebrow">
+              <span class="gold-line"></span><span id="kindLabel">Galaxy</span><i></i
+              ><span id="featureCode">Galactic center</span>
+            </div>
+            <h1 id="featureName">The <em>Milky Way</em></h1>
+          </div>
+          <button id="closeObject" class="small-icon" aria-label="Close object popup" title="Close">
+            <svg aria-hidden="true"><use href="#i-cross" /></svg>
+          </button>
         </div>
-        <h1 id="featureName">The <em>Milky Way</em></h1>
         <p id="featureIntro"></p>
+        <dl id="popupFacts">
+          <div><dt id="popupDistanceLabel">Distance from Earth</dt><dd id="popupDistance"></dd></div>
+          <div><dt>Local altitude</dt><dd id="popupAltitude"></dd></div>
+        </dl>
         <div class="feature-actions">
           <button id="closerBtn" class="primary">
             Look closer <svg><use href="#i-expand" /></svg>
