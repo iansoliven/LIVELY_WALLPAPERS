@@ -285,9 +285,10 @@ const Sky = (() => {
       if (img.getAttribute("src") !== src) img.src = src;
     }
   }
-  function makeMarkers(onSelect, onStudy) {
+  function makeMarkers(onSelect, onHover, onLeave) {
     for (const obj of ATLAS) {
       const el = document.createElement("button");
+      el.id = "pin-" + obj.id;
       el.className = "pin";
       el.hidden = true;
       const dotEl = document.createElement("span"),
@@ -300,26 +301,29 @@ const Sky = (() => {
       el.setAttribute("aria-haspopup", "dialog");
       el.setAttribute("aria-controls", "feature");
       el.setAttribute("aria-expanded", "false");
-      el.title = obj.name + " · click for details, double-click for close-up";
+      el.setAttribute("aria-description", "Point to preview. Activate to keep the card open.");
+      el.onpointerenter = (e) => {
+        if (e.pointerType !== "touch" && !(e.buttons & 1)) onHover(obj, el);
+      };
+      el.onpointerleave = () => onLeave(el);
       el.onclick = (e) => onSelect(obj, el, e.detail === 0);
-      el.ondblclick = () => onStudy(obj);
       $("markers").append(el);
       pins.set(obj.id, el);
     }
   }
-  function updateMarkers(state) {
+  function updateMarkers(state, highlighted) {
     const boxes = [],
       rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     const featureEl = $("feature");
     const feature =
       featureEl.getAttribute("role") === "dialog" ? null : featureEl.getBoundingClientRect();
     const markerBottom = footer.getBoundingClientRect().top - 0.85 * rem;
-    const ordered = [state.selected, ...ATLAS.filter((o) => o !== state.selected)];
+    const ordered = [highlighted, ...ATLAS.filter((o) => o !== highlighted)];
     let selectedAnchor = null;
     for (const obj of ordered) {
       const el = pins.get(obj.id),
         p = positions.get(obj.id),
-        active = obj === state.selected;
+        active = obj === highlighted;
       let screen =
         state.labels && !state.study && !state.quiet && visibility(state, p)
           ? project(p.local)
@@ -505,7 +509,7 @@ const Sky = (() => {
     $("bearingText").textContent = names[Math.round(wrap(az) / 45) % 8];
     $("degreeText").textContent = String(Math.round(wrap(az)) % 360).padStart(3, "0") + "°";
   }
-  function paint(state, now, moving) {
+  function paint(state, now, moving, highlighted = state.selected) {
     updatePositions(state);
     setCamera(state);
     const f = focal.toFixed(3) + "px";
@@ -545,7 +549,7 @@ const Sky = (() => {
     }
     textureQuality(state, now);
     drawGuides(state, now, moving);
-    const selectedAnchor = updateMarkers(state);
+    const selectedAnchor = updateMarkers(state, highlighted);
     const s = state.az.toFixed(1) + "/" + width + "/" + state.quiet;
     if (s !== sceneStamp) {
       sceneStamp = s;

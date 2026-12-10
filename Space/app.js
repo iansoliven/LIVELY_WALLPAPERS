@@ -79,8 +79,9 @@
     siteFormats = null,
     customSite = null;
   let lastFeatureVisibility = null;
+  let lastWorkAreaCheck = -Infinity;
   const feature = $("feature");
-  let popup = null;
+  let popup = null, dismissTimer;
   const hexNumber = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
   function displayPrefs() {
     try {
@@ -165,6 +166,7 @@
   }
   function activity() {
     if (quietReason === "idle") setQuiet("");
+    checkDesktopWorkArea();
     clearTimeout(idleTimer);
     if (state.fade && !state.quiet && !panel && !state.study && !popup)
       idleTimer = setTimeout(() => {
@@ -210,18 +212,23 @@
       el.append(e);
     } else el.textContent = obj.name;
   }
+  function renderFeature(obj) {
+    lastFeatureVisibility = null;
+    setObjectTitle($("featureName"), obj);
+    $("featureIntro").textContent = obj.intro;
+    $("kindLabel").textContent = obj.kind;
+    $("featureCode").textContent = obj.code;
+    $("findBtn").lastElementChild.textContent =
+      obj === state.selected && state.tracking ? "Tracking" : "Locate";
+    updateFeatureVisibility(obj);
+  }
   function selectObject(obj) {
     clearTimeout(toastTimer);
     $("toast").classList.remove("show");
     state.selected = obj;
     state.tracking = false;
     slew = null;
-    lastFeatureVisibility = null;
-    setObjectTitle($("featureName"), obj);
-    $("featureIntro").textContent = obj.intro;
-    $("kindLabel").textContent = obj.kind;
-    $("featureCode").textContent = obj.code;
-    $("findBtn").lastElementChild.textContent = "Locate";
+    renderFeature(obj);
     redraw();
   }
   function distanceText(obj) {
@@ -252,13 +259,13 @@
     return obj.id === "milkyway" ? "To galactic center" : "Distance from Earth";
   }
   function refreshPopupFacts() {
-    $("popupDistance").textContent = distanceText(state.selected);
-    $("popupAltitude").textContent = visibilityText(state.selected);
+    $("popupDistance").textContent = distanceText(popup.object);
+    $("popupAltitude").textContent = visibilityText(popup.object);
   }
   function positionObjectPopup(anchor) {
     if (!popup) return;
     // Keep the last anchor while the pointer is on the card or the marker is out of view.
-    if (anchor && !popup.hovered) popup.anchor = anchor;
+    if (anchor && popup.pinned && !popup.hovered) popup.anchor = anchor;
     if (popup.hovered && popup.bounds) return;
     if (!popup.bounds) {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -290,34 +297,57 @@
     upper = Math.round(Sky.clamp(upper, top, bottom - height));
     feature.style.transform = "translate(" + left + "px," + upper + "px)";
   }
-  function openObjectPopup(obj, pin, keyboard) {
-    if (panel) closePanel(false);
+  function openObjectPopup(obj, pin, { pinned = false, keyboard = false, anchor, opener = pin } = {}) {
+    clearTimeout(dismissTimer);
     if (popup?.pin !== pin) {
-      const seed = pin.firstElementChild.getBoundingClientRect();
+      if (!anchor) {
+        const seed = pin.firstElementChild.getBoundingClientRect();
+        anchor = { x: seed.left + seed.width / 2, y: seed.top + seed.height / 2 };
+      }
       popup?.pin.setAttribute("aria-expanded", "false");
-      popup = { pin, anchor: { x: seed.left + seed.width / 2, y: seed.top + seed.height / 2 } };
+      popup = { object: obj, pin, opener, anchor, pinned, hovered: false };
       clearTimeout(idleTimer);
-      selectObject(obj);
       feature.setAttribute("role", "dialog");
       pin.setAttribute("aria-expanded", "true");
-      $("transitBtn").hidden = true;
+      if (pinned && state.selected !== obj) selectObject(obj);
+      else renderFeature(obj);
       $("featureThumb").replaceChildren(objectThumbnail(obj));
       $("popupDistanceLabel").textContent = distanceLabel(obj);
       refreshPopupFacts();
       feature.scrollTop = 0;
       positionObjectPopup();
-    }
+      requestView();
+    } else if (pinned) pinObjectPopup();
     if (keyboard) $("closeObject").focus({ preventScroll: true });
+  }
+  function pinObjectPopup() {
+    if (!popup) return;
+    clearTimeout(dismissTimer);
+    popup.pinned = true;
+    if (popup.object !== state.selected) selectObject(popup.object);
+  }
+  function previewSkyObject(obj, pin) {
+    if (panel || state.study || state.quiet || mouseDrag || touches.size || popup?.pinned) return;
+    openObjectPopup(obj, pin);
+  }
+  function dismissPreviewSoon() {
+    clearTimeout(dismissTimer);
+    if (popup && !popup.pinned && !popup.hovered) {
+      // Give the pointer time to cross the gap from the moving marker to its card.
+      dismissTimer = setTimeout(() => closeObjectPopup(false), 420);
+    }
   }
   function closeObjectPopup(restore = true) {
     if (!popup) return;
-    const pin = popup.pin;
+    clearTimeout(dismissTimer);
+    const { pin, opener, object } = popup;
     popup = null;
     pin.setAttribute("aria-expanded", "false");
     feature.removeAttribute("role");
     feature.style.removeProperty("transform");
     feature.style.removeProperty("max-height");
-    if (restore) (pin.hidden ? $("skyInput") : pin).focus({ preventScroll: true });
+    if (object !== state.selected) renderFeature(state.selected);
+    if (restore) (opener.hidden ? $("skyInput") : opener).focus({ preventScroll: true });
     requestView();
     if (!state.quiet) activity();
   }
@@ -330,11 +360,15 @@
   for (const el of [feature, document.querySelector(".topbar"), document.querySelector(".footer")])
     popupResize.observe(el);
   feature.addEventListener("pointerenter", () => {
-    if (popup) popup.hovered = true;
+    if (popup) {
+      clearTimeout(dismissTimer);
+      popup.hovered = true;
+    }
   });
   feature.addEventListener("pointerleave", () => {
     if (popup) {
       popup.hovered = false;
+      dismissPreviewSoon();
       requestView();
     }
   });
@@ -443,7 +477,20 @@
     toast(s.name);
     redraw();
   }
+  function updateFeatureVisibility(obj) {
+    const p = Sky.positions.get(obj.id);
+    if (!p) return;
+    const status = Sky.visibility(state, p)
+      ? "visible"
+      : p.alt < 0 ? "Below the horizon" : "Behind the ridgeline";
+    if (status !== lastFeatureVisibility) {
+      lastFeatureVisibility = status;
+      $("transitBtn").hidden = status === "visible";
+      $("transitBtn").textContent = status + " · Find a viewing time";
+    }
+  }
   function updateHUD() {
+    checkDesktopWorkArea();
     const t = astronomicalTime();
     $("dateText").textContent = t.date;
     $("timeText").textContent = t.time;
@@ -456,19 +503,7 @@
       .setAttribute("href", state.playing ? "#i-pause" : "#i-play");
     syncZoomControls();
     if (popup) refreshPopupFacts();
-    const p = Sky.positions.get(state.selected.id);
-    if (p) {
-      const status = Sky.visibility(state, p)
-        ? "visible"
-        : p.alt < 0
-          ? "Below the horizon"
-          : "Behind the ridgeline";
-      if (status !== lastFeatureVisibility) {
-        lastFeatureVisibility = status;
-        $("transitBtn").hidden = status === "visible";
-        $("transitBtn").textContent = status + " · Find a viewing time";
-      }
-    }
+    updateFeatureVisibility(popup?.object || state.selected);
     if (state.study) {
       refreshStudyFacts();
       $("dragHint").textContent = ObjectStudy.isPlate() ? "Drag to pan" : "Drag to rotate";
@@ -511,7 +546,7 @@
       }
       if (state.study) ObjectStudy.draw(now, state.playing);
       else {
-        const anchor = Sky.paint(state, now, moving || fast);
+        const anchor = Sky.paint(state, now, moving || fast, popup?.object || state.selected);
         if (popup) positionObjectPopup(anchor);
       }
       viewChanged = false;
@@ -645,8 +680,10 @@
         continue;
       if (q && !(o.name + o.code + o.kind + o.region).toLowerCase().replace(/\s+/g, "").includes(q))
         continue;
-      const b = btn("list-row", "", () => {
-        selectObject(o);
+      const b = btn("list-row", "", (e) => {
+        closePanel(false);
+        if (state.study) backToSky();
+        detach();
         Sky.updatePositions(state);
         const p = Sky.positions.get(o.id);
         if (Sky.visibility(state, p)) {
@@ -654,10 +691,15 @@
           state.alt = p.alt;
           state.zoom = 1;
         }
-        openStudy(o);
+        openObjectPopup(o, $("pin-" + o.id), {
+          pinned: true,
+          keyboard: e.detail === 0,
+          anchor: { x: innerWidth / 2, y: innerHeight / 2 },
+          opener: $("catalogBtn"),
+        });
       });
       b.dataset.object = o.id;
-      b.title = "Explore " + o.name;
+      b.title = "Show details for " + o.name;
       b.append(objectThumbnail(o));
       const text = document.createElement("span"),
         n = document.createElement("strong"),
@@ -990,7 +1032,13 @@
     if (e.button !== 0 || !mouseDrag || e.sourceCapabilities?.firesTouchEvents) return;
     gestureMove(mouseDrag, e.clientX, e.clientY);
     suppressedPin = mouseDrag.moved ? mouseDrag.pin : null;
+    const { pin, moved, startX, startY } = mouseDrag;
     mouseDrag = null;
+    // A fast-moving label can leave a stationary pointer between press and release.
+    if (pin && !moved && !pin.contains(e.target) && !state.quiet && !state.study && !panel) {
+      const obj = ATLAS.find((entry) => "pin-" + entry.id === pin.id);
+      openObjectPopup(obj, pin, { pinned: true, anchor: { x: startX, y: startY } });
+    }
   }, true);
   document.documentElement.addEventListener("mouseleave", () => { mouseDrag = null; });
   window.addEventListener("blur", () => {
@@ -1045,7 +1093,6 @@
     }
   }
   window.addEventListener("click", suppressDraggedPin, true);
-  window.addEventListener("dblclick", suppressDraggedPin, true);
   document.addEventListener("wheel", (e) => {
     if (!e.target.closest?.("#skyInput,.pin,#study,.zoom") || e.target.closest(".study-copy")) return;
     e.preventDefault();
@@ -1055,7 +1102,14 @@
     zoom(Math.exp(-delta * 0.00165), e.target.closest(".zoom") ? null : { x: e.clientX, y: e.clientY });
   }, { passive: false });
 
-  Sky.makeMarkers(openObjectPopup, openStudy);
+  Sky.makeMarkers(
+    (obj, pin, keyboard) => {
+      if (panel) closePanel(false);
+      openObjectPopup(obj, pin, { pinned: true, keyboard });
+    },
+    previewSkyObject,
+    (pin) => { if (popup?.pin === pin) dismissPreviewSoon(); },
+  );
   $("closeObject").onclick = () => closeObjectPopup();
   $("catalogBtn").onclick = () => openPanel("catalog", $("catalogBtn"));
   $("settingsBtn").onclick = () => openPanel("settings", $("settingsBtn"));
@@ -1066,15 +1120,19 @@
   $("zoomIn").onclick = () => zoom(1.45);
   $("zoomOut").onclick = () => zoom(1 / 1.45);
   $("zoomReset").onclick = resetZoom;
-  $("closerBtn").onclick = () => openStudy(state.selected);
+  $("closerBtn").onclick = () => openStudy(popup?.object || state.selected);
   $("findBtn").onclick = () => {
+    pinObjectPopup();
     if (state.tracking) {
       detach();
       redraw();
     } else locate();
   };
   $("backSky").onclick = backToSky;
-  $("transitBtn").onclick = atHighest;
+  $("transitBtn").onclick = () => {
+    pinObjectPopup();
+    atHighest();
+  };
   $("closePanel").onclick = () => closePanel();
   $("hideBtn").onclick = () => setQuiet("manual");
   $("revealBtn").onclick = () => {
@@ -1147,23 +1205,34 @@
   });
   function detectTaskbarHeight() {
     const { height, availHeight, availTop, width, availWidth } = window.screen;
-    // A borderless wallpaper can have a different page zoom from the Windows desktop.
-    const frameHeight =
-      livelyHost && window.outerHeight >= height - 1 ? window.outerHeight : window.innerHeight;
-    if (height <= 0 || frameHeight < height - 1) return 0;
-    const pageScale = window.innerHeight / frameHeight;
+    if (!livelyHost && (!height || innerHeight < height - 1)) return 0;
+    // In an embedded player the screen and the wallpaper viewport can use different DPI units.
+    const scale = livelyHost && height > 1 ? innerHeight / height : 1;
+    // A host can report a logical 48-pixel taskbar even when rendering in physical pixels.
+    const desktopMinimum = Math.min(96, innerHeight / 16);
     const reserved = height - availHeight;
-    if (availHeight > 0 && reserved > 0) {
-      // Both coordinates include the monitor's origin, which can be negative.
-      const top = availTop - window.screenY;
-      const topInset = top >= 0 && top <= reserved ? top : 0;
-      return (reserved - topInset) * pageScale;
+    if (availHeight > 0 && reserved > 1) {
+      // An embedded window can report a small offset from the desktop origin.
+      // Only treat the taskbar as top-docked when the full reserved strip is accounted for.
+      const origin = Number.isFinite(screen.top) ? screen.top : window.screenY;
+      if (availTop !== 0 && Math.abs(availTop - origin - reserved) <= 1) return 0;
+      if (!livelyHost) return reserved;
+      return Math.max(desktopMinimum, Math.max(48, reserved) * scale) + 8;
+    } else if (availHeight > 0 && availWidth > 0 && availWidth < width - 1) {
+      return 0;
     }
-    // Some wallpaper hosts report the whole monitor as available even with a visible taskbar.
-    const sideDock = availWidth > 0 && availWidth < width;
-    return livelyHost && !sideDock ? 48 * pageScale : 0;
+    // A full or missing work area is common in wallpaper hosts. Reserve room even
+    // when the host also omits Windows scaling or reports a window smaller than the screen.
+    return livelyHost ? Math.max(64 * scale, desktopMinimum) + 8 : 0;
+  }
+  function checkDesktopWorkArea() {
+    if (livelyHost && state.taskbarClearance === "auto" &&
+        performance.now() - lastWorkAreaCheck > 2000) {
+      updateTaskbarInset();
+    }
   }
   function updateTaskbarInset() {
+    lastWorkAreaCheck = performance.now();
     const value = state.taskbarClearance === "auto" ? detectTaskbarHeight() : state.taskbarClearance;
     const pixels = Math.ceil(value) + "px";
     const style = document.documentElement.style;
@@ -1210,7 +1279,10 @@
       endGestures();
       cancelAnimationFrame(frame);
       frame = 0;
-    } else redraw();
+    } else {
+      updateTaskbarInset();
+      redraw();
+    }
   };
   window.livelyPropertyListener = (key, value) => {
     if (!livelyHost) {

@@ -13,7 +13,7 @@ For a standalone preview, clone the repository and open `Space/index.html` in Ed
 
 ## Explore
 
-Click or tap any of the 22 sky labels to open a popup beside the object. Each popup shows a short field note, the distance from Earth, and the object's altitude above or below your horizon. For the Milky Way, the distance is measured to the galactic center. Choose **Look closer** to explore the object or **Locate** to follow it as Earth turns.
+Point at any of the 22 sky markers or labels to see a field note, the distance from Earth, and the object's altitude at your observing site. Click or tap the label to keep the card open. For the Milky Way, the distance is measured to the galactic center. Choose **Look closer** to explore the object or **Locate** to follow it as Earth turns.
 
 Drag to look around and use the bottom slider to zoom. **Object catalog** includes objects below your horizon. Use the clock to watch the sky turn or choose **Season sweep** to follow the changing seasons.
 
