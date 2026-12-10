@@ -12,9 +12,12 @@
     <link rel="stylesheet" href="style.css" />
     <script defer src="assets/astronomy.min.js"></script>
     <script defer src="assets/constellations.js"></script>
+    <script defer src="assets/stars.js"></script>
+    <script defer src="assets/deep-sky.js"></script>
     <script defer src="assets/horizon.js"></script>
     <script defer src="catalog.js"></script>
     <script defer src="world.js"></script>
+    <script defer src="constellation-chart.js"></script>
     <script defer src="study.js"></script>
     <script defer src="app.js"></script>
   </head>
@@ -95,7 +98,7 @@
       <div
         id="skyInput"
         tabindex="0"
-        aria-label="Night sky. Point at a label for details or select it to keep the card open. Drag or use arrow keys to look around. Use the zoom slider or plus and minus to zoom."
+        aria-label="Night sky. Point at a star, object marker, or constellation line for details. Select it to keep the card open. Drag or use arrow keys to look around. Use the zoom slider or plus and minus to zoom."
       ></div>
       <div id="vignette" aria-hidden="true"></div>
       <div id="markers" aria-label="Sky objects"></div>
@@ -109,6 +112,7 @@
           <div id="plateHalo"></div>
           <img id="photo" draggable="false" alt="" />
           <canvas id="globe" aria-hidden="true"></canvas>
+          <canvas id="figureChart" hidden role="img"></canvas>
         </div>
         <div id="studyShade"></div>
         <article class="study-copy">
@@ -193,7 +197,7 @@
         <p id="featureIntro"></p>
         <dl id="popupFacts">
           <div><dt id="popupDistanceLabel">Distance from Earth</dt><dd id="popupDistance"></dd></div>
-          <div><dt>Local altitude</dt><dd id="popupAltitude"></dd></div>
+          <div><dt id="popupAltitudeLabel">Local altitude</dt><dd id="popupAltitude"></dd></div>
         </dl>
         <div class="feature-actions">
           <button id="closerBtn" class="primary">

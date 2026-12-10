@@ -63,15 +63,24 @@ const Sky = (() => {
     alt: Math.asin(clamp(vec[2], -1, 1)) / RAD,
   });
   const skyImages = {},
-    positions = new Map(),
+    positions = new Map(ATLAS.map((o) => [o.id, { local: [0, 0, 0], az: 0, alt: 0, distance: null }])),
     pins = new Map();
   const fixedVectors = ATLAS.map((obj) => obj.body ? null : objectVector(obj).vec);
+  const bodies = ATLAS.filter((obj) => obj.body);
   const ctx = $("guides").getContext("2d"),
     compass = $("compass").getContext("2d"),
     footer = document.querySelector(".footer");
-  const lineGroups = window.SKY_LINES.flat(1).map((line) =>
-    line.map(([ra, dec]) => sphere(ra, dec)),
-  );
+  const lineGroups = ATLAS.filter((o) => o.figure).map((object) => ({
+    object, nodes: object.figure.nodes.map((node) => positions.get(node[2])), paths: object.figure.paths,
+  }));
+  let visibleSegments = [], lastFigure = null;
+  function markerRank(obj) {
+    if (obj.body) return 0;
+    if (obj.kind === "Star") return obj.magnitude + 1;
+    if (obj.figure) return 2.4;
+    return obj.mag === undefined ? 2.2 : 2.5 + obj.mag * 0.15;
+  }
+  const markerOrder = ATLAS.slice().sort((a, b) => markerRank(a) - markerRank(b));
   let forward,
     right,
     up,
@@ -147,8 +156,9 @@ const Sky = (() => {
     const rot = Astronomy.Rotation_EQJ_HOR(time, site.observer).rot;
     return rot.map((col) => [-col[1], col[0], col[2]]);
   }
-  function rotateEq(vec, basis) {
-    return [0, 1, 2].map((i) => vec[0] * basis[0][i] + vec[1] * basis[1][i] + vec[2] * basis[2][i]);
+  function rotateEq(vec, basis, out = [0, 0, 0]) {
+    for (let i = 0; i < 3; i++) out[i] = vec[0] * basis[0][i] + vec[1] * basis[1][i] + vec[2] * basis[2][i];
+    return out;
   }
   function objectVector(obj, time, site) {
     if (!obj.body) return { vec: sphere(obj.ra, obj.dec), distance: null };
@@ -209,8 +219,10 @@ const Sky = (() => {
         vec = unit(blendVector(a.vec, b.vec, t));
         distance = a.distance + (b.distance - a.distance) * t;
       }
-      const local = rotateEq(vec, frame);
-      positions.set(obj.id, { local, ...vectorHoriz(local), distance });
+      const p = positions.get(obj.id), local = rotateEq(vec, frame, p.local);
+      p.az = wrap(Math.atan2(local[0], local[1]) / RAD);
+      p.alt = Math.asin(clamp(local[2], -1, 1)) / RAD;
+      p.distance = distance;
     }
     lastMatrixMS = state.ms;
     lastSeasonFraction = seasonFraction;
@@ -286,10 +298,12 @@ const Sky = (() => {
     }
   }
   function makeMarkers(onSelect, onHover, onLeave) {
+    const fragment = document.createDocumentFragment();
     for (const obj of ATLAS) {
       const el = document.createElement("button");
       el.id = "pin-" + obj.id;
       el.className = "pin";
+      el.dataset.kind = obj.kind;
       el.hidden = true;
       const dotEl = document.createElement("span"),
         name = document.createElement("span");
@@ -307,9 +321,10 @@ const Sky = (() => {
       };
       el.onpointerleave = () => onLeave(el);
       el.onclick = (e) => onSelect(obj, el, e.detail === 0);
-      $("markers").append(el);
+      fragment.append(el);
       pins.set(obj.id, el);
     }
+    $("markers").append(fragment);
   }
   function updateMarkers(state, highlighted) {
     const boxes = [],
@@ -318,9 +333,11 @@ const Sky = (() => {
     const feature =
       featureEl.getAttribute("role") === "dialog" ? null : featureEl.getBoundingClientRect();
     const markerBottom = footer.getBoundingClientRect().top - 0.85 * rem;
-    const ordered = [highlighted, ...ATLAS.filter((o) => o !== highlighted)];
+    const labelLimit = clamp(Math.round(width * height / (rem * rem * 460)), 6, 24);
     let selectedAnchor = null;
-    for (const obj of ordered) {
+    for (let i = -1; i < markerOrder.length; i++) {
+      const obj = i < 0 ? highlighted : markerOrder[i];
+      if (i >= 0 && obj === highlighted) continue;
       const el = pins.get(obj.id),
         p = positions.get(obj.id),
         active = obj === highlighted;
@@ -328,39 +345,30 @@ const Sky = (() => {
         state.labels && !state.study && !state.quiet && visibility(state, p)
           ? project(p.local)
           : null;
-      const nameWidth = (obj.id === "milkyway" ? 14 : obj.name.length) * 0.45 * rem;
-      const wide = active && screen && screen.x + nameWidth + 3.6 * rem <= width - 0.6 * rem;
-      const r = (wide ? 0.825 : 0.5) * rem;
-      const w = nameWidth + (wide ? 3.6 : 1.2) * rem;
       if (
         screen &&
         (screen.x < rem ||
-          screen.x + w > width - 0.6 * rem ||
+          screen.x > width - rem ||
           screen.y < 4.8 * rem ||
           screen.y > markerBottom)
       )
         screen = null;
-      if (
-        screen &&
-        feature &&
-        screen.x < feature.right + 0.4 * rem &&
-        screen.x + w > feature.left &&
-        screen.y > feature.top - 0.5 * rem &&
-        screen.y < feature.bottom + 0.5 * rem
-      )
+      const nearCard = screen && feature &&
+        screen.y > feature.top - 0.85 * rem && screen.y < feature.bottom + 0.85 * rem;
+      if (nearCard && screen.x > feature.left - rem && screen.x < feature.right + rem)
         screen = null;
-      if (
-        screen &&
-        boxes.some(
-          (b) =>
-            screen.x < b.x + b.w && screen.x + w > b.x && Math.abs(screen.y - b.y) < 1.65 * rem,
-        )
-      )
-        screen = null;
-      el.hidden = !screen;
+      if (el.hidden !== !screen) el.hidden = !screen;
       if (screen) {
+        const nameWidth = (obj.id === "milkyway" ? 14 : obj.name.length) * 0.45 * rem;
+        const wide = active && screen.x + nameWidth + 3.6 * rem <= width - 0.6 * rem;
+        const r = (wide ? 0.825 : 0.5) * rem;
+        const w = nameWidth + (wide ? 3.6 : 1.2) * rem;
+        const label = (active || boxes.length < labelLimit) && screen.x + w <= width - 0.4 * rem &&
+          !(nearCard && screen.x < feature.right && screen.x + w > feature.left) &&
+          !boxes.some((b) => screen.x < b.x + b.w && screen.x + w > b.x && Math.abs(screen.y - b.y) < 1.6 * rem);
         el.classList.toggle("active", active);
-        el.classList.toggle("wide", Boolean(wide));
+        el.classList.toggle("wide", wide);
+        el.classList.toggle("point", !label);
         if (active) selectedAnchor = screen;
         el.style.transform =
           "translate(" +
@@ -368,15 +376,14 @@ const Sky = (() => {
           "px," +
           Math.round((screen.y - 0.85 * rem) * 10) / 10 +
           "px)";
-        boxes.push({ x: screen.x, y: screen.y, w });
+        if (label) boxes.push({ x: screen.x, y: screen.y, w });
       }
     }
     return selectedAnchor;
   }
   function drawBodies(state) {
     const sun = positions.get("sun").local;
-    for (const obj of ATLAS) {
-      if (!obj.body) continue;
+    for (const obj of bodies) {
       const p = positions.get(obj.id),
         s = project(p.local);
       if (
@@ -452,36 +459,66 @@ const Sky = (() => {
       ctx.restore();
     }
   }
-  function drawGuides(state, now, moving) {
-    if (!moving && now - lastLines < 80) return;
+  // A great-circle arc projects to a straight segment. Clip the chord before
+  // projecting so a guide star below the horizon or behind the camera doesn't
+  // remove the visible part of its constellation.
+  function projectGuideSegment(a, b) {
+    if (a.screen && b.screen) return [a.screen, b.screen];
+    let start = 0, end = 1;
+    for (const [u, v] of [[a.local[2], b.local[2]], [a.depth - 0.02, b.depth - 0.02]]) {
+      if (u < 0 && v < 0) return null;
+      if (u < 0) start = Math.max(start, u / (u - v));
+      if (v < 0) end = Math.min(end, u / (u - v));
+    }
+    if (start >= end) return null;
+    return [a.screen || project(blendVector(a.local, b.local, start)),
+      b.screen || project(blendVector(a.local, b.local, end))];
+  }
+  function drawGuides(state, now, moving, highlighted) {
+    const focus = highlighted.figure ? highlighted.id : null;
+    if (!moving && focus === lastFigure && now - lastLines < 80) return;
+    lastFigure = focus;
     lastLines = now;
+    visibleSegments = [];
     ctx.clearRect(0, 0, width, height);
     if (state.lines && !state.quiet) {
-      ctx.beginPath();
-      ctx.lineWidth = Math.max(0.65, Math.min(width / 2100, 1));
-      ctx.strokeStyle = "rgba(181,199,226," + (0.24 * (1 - daylight)).toFixed(3) + ")";
-      for (const line of lineGroups) {
-        let previous = null;
-        for (const v of line) {
-          const local = rotateEq(v, frame);
-          const s = local[2] > -0.025 ? project(local) : null;
-          if (
-            previous &&
-            s &&
-            Math.min(previous.x, s.x) < width &&
-            Math.max(previous.x, s.x) > 0 &&
-            Math.min(previous.y, s.y) < height &&
-            Math.max(previous.y, s.y) > 0
-          ) {
-            ctx.moveTo(previous.x, previous.y);
-            ctx.lineTo(s.x, s.y);
+      for (const group of lineGroups) {
+        const nodes = group.nodes.map(({ local }) => {
+          const depth = dot(local, forward);
+          return { local, depth, screen: local[2] >= 0 && depth >= 0.02 ? project(local) : null };
+        });
+        ctx.beginPath();
+        for (const path of group.paths) {
+          for (let i = 1; i < path.length; i++) {
+            const segment = projectGuideSegment(nodes[path[i - 1]], nodes[path[i]]);
+            if (!segment) continue;
+            const [a, b] = segment;
+            if (Math.min(a.x, b.x) > width || Math.max(a.x, b.x) < 0 ||
+                Math.min(a.y, b.y) > height || Math.max(a.y, b.y) < 0) continue;
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            visibleSegments.push({ a, b, object: group.object });
           }
-          previous = s;
         }
+        const bright = group.object.id === focus;
+        ctx.lineWidth = bright ? 1.7 : clamp(width / 2100, 0.7, 1.2);
+        ctx.strokeStyle = bright ? "rgba(163,218,222,0.82)" : "rgba(181,199,226," + (0.28 * (1 - daylight)).toFixed(3) + ")";
+        ctx.stroke();
       }
-      ctx.stroke();
     }
     drawBodies(state);
+  }
+  function constellationAt(state, x, y) {
+    if (!visibleSegments.length || !state.labels || !state.lines || state.quiet || state.study || daylight > 0.98 ||
+        !visibility(state, vectorHoriz(ray(x, y)))) return null;
+    let match = null, nearest = 36;
+    for (const { a, b, object } of visibleSegments) {
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const t = clamp(((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      const distance = (x - a.x - t * dx) ** 2 + (y - a.y - t * dy) ** 2;
+      if (distance < nearest) { match = object; nearest = distance; }
+    }
+    return match;
   }
   function drawCompass(az) {
     const c = $("compass"),
@@ -548,7 +585,7 @@ const Sky = (() => {
         "px)";
     }
     textureQuality(state, now);
-    drawGuides(state, now, moving);
+    drawGuides(state, now, moving, highlighted);
     const selectedAnchor = updateMarkers(state, highlighted);
     const s = state.az.toFixed(1) + "/" + width + "/" + state.quiet;
     if (s !== sceneStamp) {
@@ -565,6 +602,7 @@ const Sky = (() => {
     vectorHoriz,
     positions,
     visibility,
+    constellationAt,
     atTime,
     updatePositions,
     makeMarkers,

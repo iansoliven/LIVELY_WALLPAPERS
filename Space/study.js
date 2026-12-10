@@ -2,6 +2,7 @@
 const ObjectStudy = (() => {
   const stage = document.getElementById("studyStage"),
     canvas = document.getElementById("globe"),
+    chart = document.getElementById("figureChart"),
     photo = document.getElementById("photo");
   const cache = new Map(),
     waiting = new Map();
@@ -252,9 +253,15 @@ const ObjectStudy = (() => {
     photo.style.transform = "";
     photo.hidden = true;
     canvas.hidden = true;
-    document.getElementById("plateHalo").hidden = obj.kind === "Galaxy";
+    chart.hidden = true;
+    document.getElementById("plateHalo").hidden = Boolean(obj.studyType);
     photo.alt = obj.name + " close-up";
-    if (obj.kind === "Galaxy") {
+    if (obj.figure) {
+      chart.hidden = false;
+      chart.setAttribute("aria-label", obj.name + " finder chart, north up and east left");
+      return;
+    }
+    if (obj.studyType === "photo") {
       photo.src = "assets/plates/" + obj.plate + ".jpg";
       photo.hidden = false;
       return;
@@ -301,14 +308,15 @@ const ObjectStudy = (() => {
       });
   }
   function isPlate() {
-    return current && (current.kind === "Galaxy" || software);
+    return current && Boolean(current.studyType || software);
   }
   function drag(x, y) {
     if (isPlate()) {
       const b = stage.getBoundingClientRect();
       panX = Sky.clamp(panX + x, -b.width * magnification * 0.5, b.width * magnification * 0.5);
       panY = Sky.clamp(panY + y, -b.height * magnification * 0.5, b.height * magnification * 0.5);
-      applyPhoto();
+      if (current.figure) dirty = true;
+      else applyPhoto();
     } else {
       yaw -= (x * 0.008) / magnification;
       pitch = Sky.clamp(pitch + (y * 0.006) / magnification, -1.25, 1.25);
@@ -317,7 +325,7 @@ const ObjectStudy = (() => {
   }
   function zoom(value) {
     magnification = Sky.clamp(value, 0.65, 6);
-    if (isPlate()) applyPhoto();
+    if (isPlate() && !current.figure) applyPhoto();
     dirty = true;
   }
   function reset() {
@@ -329,6 +337,15 @@ const ObjectStudy = (() => {
     dirty = true;
   }
   function draw(now, playing) {
+    if (current?.figure) {
+      if (dirty) {
+        const { width, height } = stage.getBoundingClientRect();
+        const ratio = Math.min(devicePixelRatio || 1, 4096 / Math.max(width, height, 1));
+        ConstellationChart.draw(chart, current.figure, { width, height, ratio, zoom: magnification, panX, panY });
+        dirty = false;
+      }
+      return;
+    }
     if (!current || isPlate() || canvas.hidden || !program) return;
     const r = stage.getBoundingClientRect(),
       dpr = Math.min(
@@ -360,7 +377,7 @@ const ObjectStudy = (() => {
   canvas.addEventListener("webglcontextlost", (e) => {
     e.preventDefault();
     program = null;
-    if (current && current.kind !== "Galaxy") {
+    if (current && !current.studyType) {
       software = true;
       canvas.hidden = true;
       softwareGlobe(current);
@@ -377,11 +394,18 @@ const ObjectStudy = (() => {
     if (software && current?.body) return "Surface reference · Solar System Scope";
     return current?.caption || "";
   }
+  new ResizeObserver(() => {
+    if (current?.figure) {
+      dirty = true;
+      draw(performance.now(), false);
+    }
+  }).observe(stage);
   return {
     open,
     close() {
       current = null;
       canvas.hidden = true;
+      chart.hidden = true;
     },
     drag,
     zoom,

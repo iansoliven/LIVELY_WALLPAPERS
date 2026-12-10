@@ -180,6 +180,7 @@ svg {
   pointer-events: none;
 }
 .pin {
+  z-index: 1;
   touch-action: none;
   position: absolute;
   left: 0;
@@ -251,6 +252,38 @@ svg {
 }
 .pin:hover .pin-name {
   color: #fff;
+}
+.pin.point {
+  z-index: 0;
+  padding-right: 0;
+}
+.pin.point .pin-name {
+  display: none;
+}
+.pin.point[data-kind="Star"] .seed::after {
+  width: 0.18rem;
+  height: 0.18rem;
+  border: 0;
+  background: #c5d2dfab;
+}
+.pin[data-kind="Constellation"] {
+  color: #b0d3d6;
+  letter-spacing: 0.065em;
+}
+.pin[data-kind="Constellation"] .seed::after {
+  border-radius: 0;
+  border-color: #a5cdd1;
+  background: #8cbbca25;
+  transform: rotate(45deg);
+}
+.pin[data-kind="Nebula"] .seed::after {
+  border-color: #cfb3d9;
+}
+.pin[data-kind="Star cluster"] .seed::after {
+  border-color: #a1d0da;
+}
+.pin.active {
+  z-index: 2;
 }
 .chrome {
   transition: opacity 0.28s;
@@ -435,6 +468,7 @@ p {
   display: flex;
 }
 #featureThumb img,
+#featureThumb canvas,
 #featureThumb .star-thumb {
   width: 3rem;
   height: 3rem;
@@ -810,6 +844,7 @@ p {
 }
 .filters {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.28rem;
   margin: 0.7rem 0 0.5rem;
 }
@@ -828,6 +863,27 @@ p {
   border-color: #dfc698;
   font-weight: 650;
 }
+.catalog-pages {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #141d29;
+  padding: 0 0.35rem;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 1.8rem;
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+}
+.catalog-pages span {
+  flex: 1;
+}
+.catalog-pages button {
+  padding: 0.22rem 0.4rem;
+  color: var(--paper);
+}
 .list-row {
   display: flex;
   align-items: center;
@@ -842,6 +898,7 @@ p {
   background: #ffffff0c;
 }
 .list-row img,
+.list-row canvas,
 .star-thumb {
   width: 2.45rem;
   height: 2.45rem;
@@ -1045,6 +1102,7 @@ p {
   overflow: hidden;
 }
 #studyStage #photo,
+#figureChart,
 #globe {
   position: absolute;
   left: 0;

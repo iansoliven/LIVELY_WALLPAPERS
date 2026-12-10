@@ -63,6 +63,7 @@
   let panel = "",
     filter = "All",
     search = "",
+    catalogPage = 0,
     slew = null,
     quietReason = "",
     livelyHost = Boolean(window.chrome?.webview),
@@ -232,6 +233,7 @@
     redraw();
   }
   function distanceText(obj) {
+    if (obj.figure) return "≈" + obj.figure.span + "°";
     const p = Sky.positions.get(obj.id);
     if (!obj.body || !p?.distance) return obj.distance || "";
     if (obj.id === "moon")
@@ -256,7 +258,11 @@
     );
   }
   function distanceLabel(obj) {
+    if (obj.figure) return "Figure span";
     return obj.id === "milkyway" ? "To galactic center" : "Distance from Earth";
+  }
+  function altitudeLabel(obj) {
+    return obj.figure ? "Marker altitude" : "Local altitude";
   }
   function refreshPopupFacts() {
     $("popupDistance").textContent = distanceText(popup.object);
@@ -265,7 +271,7 @@
   function positionObjectPopup(anchor) {
     if (!popup) return;
     // Keep the last anchor while the pointer is on the card or the marker is out of view.
-    if (anchor && popup.pinned && !popup.hovered) popup.anchor = anchor;
+    if (anchor && popup.pinned && !popup.hovered && !popup.fromLine) popup.anchor = anchor;
     if (popup.hovered && popup.bounds) return;
     if (!popup.bounds) {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -297,7 +303,7 @@
     upper = Math.round(Sky.clamp(upper, top, bottom - height));
     feature.style.transform = "translate(" + left + "px," + upper + "px)";
   }
-  function openObjectPopup(obj, pin, { pinned = false, keyboard = false, anchor, opener = pin } = {}) {
+  function openObjectPopup(obj, pin, { pinned = false, keyboard = false, anchor, opener = pin, fromLine = false } = {}) {
     clearTimeout(dismissTimer);
     if (popup?.pin !== pin) {
       if (!anchor) {
@@ -305,7 +311,7 @@
         anchor = { x: seed.left + seed.width / 2, y: seed.top + seed.height / 2 };
       }
       popup?.pin.setAttribute("aria-expanded", "false");
-      popup = { object: obj, pin, opener, anchor, pinned, hovered: false };
+      popup = { object: obj, pin, opener, anchor, pinned, hovered: false, fromLine };
       clearTimeout(idleTimer);
       feature.setAttribute("role", "dialog");
       pin.setAttribute("aria-expanded", "true");
@@ -313,6 +319,7 @@
       else renderFeature(obj);
       $("featureThumb").replaceChildren(objectThumbnail(obj));
       $("popupDistanceLabel").textContent = distanceLabel(obj);
+      $("popupAltitudeLabel").textContent = altitudeLabel(obj);
       refreshPopupFacts();
       feature.scrollTop = 0;
       positionObjectPopup();
@@ -377,9 +384,10 @@
     const facts = [
       [distanceLabel(obj), distanceText(obj)],
       ...obj.facts,
-      ["Local altitude", visibilityText(obj)],
+      [altitudeLabel(obj), visibilityText(obj)],
     ];
     const dl = $("studyFacts");
+    while (dl.children.length > facts.length) dl.lastElementChild.remove();
     for (let i = 0; i < facts.length; i++) {
       let row = dl.children[i];
       if (!row) {
@@ -630,35 +638,63 @@
     b.append(text);
     return b;
   }
+  const categoryKinds = { Stars: "Star", Constellations: "Constellation", Galaxies: "Galaxy", Nebulae: "Nebula", Clusters: "Star cluster" };
+  const greek = Object.fromEntries(Array.from("αβγδεζηθικλμνξοπρστυφχψω", (letter, i) =>
+    [letter, "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega".split(" ")[i]]));
+  function searchKey(value) {
+    return value.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[α-ω]/g, (letter) => greek[letter] || letter).replace(/[^a-z0-9]/g, "");
+  }
+  const catalogIndex = ATLAS.map((obj) => {
+    const aliases = (obj.aliases || "").split(/\s+[|·]\s+/);
+    const designations = obj.code.split(" · ");
+    const catalogNumber = /^([MC])(\d+)$/.exec(designations[0]);
+    if (catalogNumber) designations.push((catalogNumber[1] === "M" ? "Messier " : "Caldwell ") + catalogNumber[2]);
+    const terms = [obj.name, ...designations, ...aliases,
+      ...aliases.filter((s) => /[⁰¹²³⁴⁵⁶⁷⁸⁹]/.test(s)).map((s) => s.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, ""))];
+    return { obj, terms: terms.filter(Boolean).map(searchKey), context: [obj.kind, obj.region, obj.subtype || ""].map(searchKey) };
+  });
+  const pageSize = 36;
   function catalogPanel() {
     const b = $("panelBody");
     b.innerHTML =
       '<label class="searchbox">' +
       icon("search") +
-      '<input type="search" aria-label="Search objects" placeholder="Search name or designation"></label><div class="filters" aria-label="Object types"></div><div id="results"></div>';
+      '<input type="search" aria-label="Search objects" placeholder="Search name or designation"></label><div class="filters" aria-label="Object types"></div>' +
+      '<div class="catalog-pages"><span id="catalogCount" role="status"></span><button id="prevPage" aria-label="Previous catalog page">Previous</button><button id="nextPage" aria-label="Next catalog page">Next</button></div><div id="results"></div>';
     const input = b.querySelector("input");
     input.value = search;
     input.oninput = () => {
       search = input.value;
+      catalogPage = 0;
       renderResults();
     };
     const filters = b.querySelector(".filters");
-    for (const key of ["All", "Solar system", "Stars", "Galaxies"]) {
+    for (const key of ["All", "Solar system", ...Object.keys(categoryKinds)]) {
       const button = btn("", key, () => {
         filter = key;
+        catalogPage = 0;
         for (const x of filters.children) x.setAttribute("aria-pressed", x === button);
         renderResults();
       });
       button.setAttribute("aria-pressed", key === filter);
       filters.append(button);
     }
+    $("prevPage").onclick = () => { catalogPage--; renderResults(); };
+    $("nextPage").onclick = () => { catalogPage++; renderResults(); };
     renderResults();
   }
   function objectThumbnail(obj) {
-    if (obj.body || obj.kind === "Galaxy") {
+    if (obj.figure) {
+      const canvas = document.createElement("canvas");
+      canvas.setAttribute("aria-hidden", "true");
+      ConstellationChart.draw(canvas, obj.figure, { width: 80, height: 80, thumbnail: true });
+      return canvas;
+    }
+    if (obj.body || obj.studyType === "photo") {
       const img = new Image();
       img.alt = "";
-      img.src = "assets/thumbs/" + obj.plate + (obj.kind === "Galaxy" ? ".jpg" : ".webp");
+      img.src = "assets/thumbs/" + obj.plate + (obj.studyType === "photo" ? ".jpg" : ".webp");
       return img;
     }
     const star = document.createElement("span");
@@ -670,16 +706,24 @@
   function renderResults() {
     const results = $("results");
     results.replaceChildren();
-    const q = search.trim().toLowerCase().replace(/\s+/g, "");
-    for (const o of ATLAS) {
-      if (
-        (filter === "Solar system" && !o.body) ||
-        (filter === "Stars" && o.kind !== "Star") ||
-        (filter === "Galaxies" && o.kind !== "Galaxy")
-      )
-        continue;
-      if (q && !(o.name + o.code + o.kind + o.region).toLowerCase().replace(/\s+/g, "").includes(q))
-        continue;
+    const q = searchKey(search);
+    const exact = [], partial = [], related = [];
+    for (const { obj, terms, context } of catalogIndex) {
+      if (filter === "Solar system" && !obj.body || categoryKinds[filter] && obj.kind !== categoryKinds[filter]) continue;
+      if (!q || terms.includes(q)) exact.push(obj);
+      else if (terms.some((term) => term.includes(q))) partial.push(obj);
+      else if (context.some((term) => term.includes(q))) related.push(obj);
+    }
+    const matches = [...exact, ...partial, ...related];
+    catalogPage = Sky.clamp(catalogPage, 0, Math.max(0, Math.ceil(matches.length / pageSize) - 1));
+    const start = catalogPage * pageSize, end = Math.min(start + pageSize, matches.length);
+    $("catalogCount").textContent = matches.length > pageSize ? (start + 1) + "–" + end + " of " + matches.length :
+      matches.length + (matches.length === 1 ? " object" : " objects");
+    $("prevPage").hidden = $("nextPage").hidden = matches.length <= pageSize;
+    $("prevPage").disabled = !start;
+    $("nextPage").disabled = end === matches.length;
+    $("panelBody").scrollTop = 0;
+    for (const o of matches.slice(start, end)) {
       const b = btn("list-row", "", (e) => {
         closePanel(false);
         if (state.study) backToSky();
@@ -714,7 +758,7 @@
       results.append(b);
     }
     if (!results.children.length)
-      results.append(para("No matching objects. Try a name like Saturn, Vega or M31."));
+      results.append(para("No matching objects. Try Orion, Vega, or M42."));
     updateListAltitudes();
   }
   function updateListAltitudes() {
@@ -725,7 +769,7 @@
         visible = Sky.visibility(state, p);
       el.classList.toggle("down", !visible);
       el.textContent = (visible ? "↗ " : "↘ ") + Math.abs(p.alt).toFixed(0) + "°";
-      el.title = visibilityText(ATLAS.find((o) => o.id === b.dataset.object));
+      el.title = visibilityText(ATLAS_BY_ID.get(b.dataset.object));
       el.setAttribute("aria-label", el.title);
     }
   }
@@ -777,7 +821,7 @@
     const body = $("panelBody");
     body.replaceChildren(
       toggleRow("Object labels", "Names and selection markers in the sky.", "labels"),
-      toggleRow("Constellation lines", "Connect the stars into familiar figures.", "lines"),
+      toggleRow("Constellation lines", "Connect the guide stars. Point at a line to identify its figure.", "lines"),
       toggleRow("Mountain horizon", "Show Big Bend’s measured ridgeline at that site.", "terrain"),
       toggleRow("Daylight", "Let the Sun brighten the sky as it rises.", "atmosphere"),
       toggleRow("Fade idle controls", "Move the pointer to restore them after one minute.", "fade"),
@@ -802,7 +846,10 @@
         "Sky photography by ESO / S. Brunier, with NASA Goddard’s Deep Star Maps. Astronomy Engine calculates the positions of the Sun, Moon and planets for the observing site.",
       ),
       para(
-        "Big Bend relief uses U.S. Geological Survey elevation data via Mapzen. Other sites use a level horizon. Galaxy close-ups come from ESO, NASA, ESA and their mission teams. Planet maps are by Solar System Scope. Full credits accompany the wallpaper.",
+        "Constellation figures come from D3-Celestial, stellar measurements from HYG, and deep-sky positions from OpenNGC and D3-Celestial. Research photographs are credited to their observing teams in CREDITS.md.",
+      ),
+      para(
+        "Big Bend relief uses U.S. Geological Survey elevation data via Mapzen. Other sites use a level horizon. Planet maps are by Solar System Scope.",
       ),
     );
     body.append(credits);
@@ -976,8 +1023,30 @@
       slideAt(x);
     }
     const mode = surface === slider ? "zoom" : state.study ? "study" : "sky";
-    return { mode, x, y, startX: x, startY: y, moved: false, pin: target.closest(".pin") };
+    const figure = surface === $("skyInput") ? Sky.constellationAt(state, x, y) : null;
+    return { mode, x, y, startX: x, startY: y, moved: false, pin: target.closest(".pin"), figure };
   }
+  function pinFigure(g) {
+    if (g.figure && !g.moved && !state.quiet && !state.study && !panel)
+      openObjectPopup(g.figure, $("pin-" + g.figure.id), {
+        pinned: true, fromLine: true, anchor: { x: g.startX, y: g.startY }, opener: $("skyInput"),
+      });
+  }
+  let hoveredFigure = null;
+  $("skyInput").addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch" || e.buttons || mouseDrag || touches.size || panel || popup?.pinned) return;
+    const figure = Sky.constellationAt(state, e.clientX, e.clientY);
+    if (figure) {
+      openObjectPopup(figure, $("pin-" + figure.id), {
+        fromLine: true, anchor: { x: e.clientX, y: e.clientY }, opener: $("skyInput"),
+      });
+    } else if (hoveredFigure && popup?.fromLine) dismissPreviewSoon();
+    hoveredFigure = figure;
+  });
+  $("skyInput").addEventListener("pointerleave", () => {
+    if (hoveredFigure && popup?.fromLine) dismissPreviewSoon();
+    hoveredFigure = null;
+  });
   function gestureMove(g, x, y) {
     if (g.mode === "zoom") {
       slideAt(x);
@@ -1033,10 +1102,11 @@
     gestureMove(mouseDrag, e.clientX, e.clientY);
     suppressedPin = mouseDrag.moved ? mouseDrag.pin : null;
     const { pin, moved, startX, startY } = mouseDrag;
+    pinFigure(mouseDrag);
     mouseDrag = null;
     // A fast-moving label can leave a stationary pointer between press and release.
     if (pin && !moved && !pin.contains(e.target) && !state.quiet && !state.study && !panel) {
-      const obj = ATLAS.find((entry) => "pin-" + entry.id === pin.id);
+      const obj = ATLAS_BY_ID.get(pin.id.slice(4));
       openObjectPopup(obj, pin, { pinned: true, anchor: { x: startX, y: startY } });
     }
   }, true);
@@ -1080,6 +1150,7 @@
     const g = touches.get(e.pointerId);
     if (!g) return;
     if (g.moved && g.pin) suppressedPin = g.pin;
+    if (e.type === "pointerup") pinFigure(g);
     touches.delete(e.pointerId);
     pinchDistance = 0;
   }
