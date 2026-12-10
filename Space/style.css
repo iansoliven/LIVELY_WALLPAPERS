@@ -180,6 +180,7 @@ svg {
   pointer-events: none;
 }
 .pin {
+  touch-action: none;
   position: absolute;
   left: 0;
   top: 0;
@@ -595,6 +596,37 @@ p {
 .playback #speedBtn {
   border-left: 1px solid var(--hair);
   padding: 0 0.5rem;
+}
+#zoomSlider {
+  --fill: 9%;
+  width: clamp(4.9rem, 7.5vw, 8.6rem);
+  height: 100%;
+  margin: 0 0.2rem;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+}
+#zoomSlider::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--gold) var(--fill), #515860 var(--fill));
+}
+#zoomSlider::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5.5px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 0 2px #19202a;
+}
+#zoomSlider:focus-visible {
+  outline-offset: -2px;
+}
+.zoom #zoomReset {
+  min-width: 3.3rem;
+  border-left: 1px solid var(--hair);
 }
 .playback svg,
 .zoom svg {
@@ -1205,6 +1237,27 @@ p {
   .quiet #studyStage {
     inset: 0;
     height: 100%;
+  }
+}
+@media (max-width: 530px) {
+  :root {
+    --foot: 6rem;
+  }
+  .footer {
+    flex-direction: column;
+    justify-content: center;
+    align-items: stretch;
+  }
+  .foot-left {
+    flex: none;
+    margin: 0;
+  }
+  .zoom {
+    width: 100%;
+  }
+  #zoomSlider {
+    flex: 1;
+    min-width: 0;
   }
 }
 @media (max-width: 400px) {

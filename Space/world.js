@@ -64,8 +64,8 @@ const Sky = (() => {
   });
   const skyImages = {},
     positions = new Map(),
-    pins = new Map(),
-    equivalents = new Map();
+    pins = new Map();
+  const fixedVectors = ATLAS.map((obj) => obj.body ? null : objectVector(obj).vec);
   const ctx = $("guides").getContext("2d"),
     compass = $("compass").getContext("2d"),
     footer = document.querySelector(".footer");
@@ -81,12 +81,14 @@ const Sky = (() => {
     nativeScale = 1,
     focal = 1,
     terrainKey = "";
-  let oldEphemeris = -Infinity,
-    oldSite = "",
+  let sampleSite,
+    firstSample,
+    nextSample,
     lastQuality = 0,
     lastLines = -Infinity,
     sceneStamp = "",
-    lastMatrixMS = NaN;
+    lastMatrixMS = NaN,
+    lastSeasonFraction = -1;
   let daylight = 0,
     horizonY = 0;
   const BASE_FOV = 69;
@@ -158,26 +160,60 @@ const Sky = (() => {
       v = objectVector(obj, time, site);
     return { ...vectorHoriz(rotateEq(v.vec, makeFrame(time, site))), distance: v.distance };
   }
+  function sampleSky(ms, site) {
+    const t = Astronomy.MakeTime(new Date(ms));
+    return {
+      ms,
+      frame: makeFrame(t, site),
+      bodies: ATLAS.map((obj) => obj.body ? objectVector(obj, t, site) : null),
+    };
+  }
+  function blendVector(a, b, t) {
+    return a.map((v, i) => v + (b[i] - v) * t);
+  }
+  function unit(v) {
+    const n = Math.hypot(...v);
+    return v.map((x) => x / n);
+  }
+  function cross(a, b) {
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  }
+  function blendFrame(a, b, t) {
+    // Keep the sky cube orthonormal between nearby horizon orientations.
+    const x = unit(blendVector(a[0], b[0], t));
+    const z = unit(cross(x, blendVector(a[1], b[1], t)));
+    return [x, cross(z, x), z];
+  }
   function updatePositions(state) {
-    if (state.ms === lastMatrixMS && oldSite === state.site.id) return;
-    const t = Astronomy.MakeTime(new Date(state.ms));
-    frame = makeFrame(t, state.site);
-    const refresh =
-      Math.abs(state.ms - oldEphemeris) > 30000 || oldSite !== state.site.id || !equivalents.size;
-    if (refresh) {
-      for (const obj of ATLAS) {
-        if (obj.body || !equivalents.has(obj.id))
-          equivalents.set(obj.id, objectVector(obj, t, state.site));
+    const seasonal = state.speed === "season";
+    const seasonFraction = seasonal ? state.seasonFraction : -1;
+    if (sampleSite === state.site && state.ms === lastMatrixMS && seasonFraction === lastSeasonFraction)
+      return;
+    // Daily endpoints keep Season sweep at its chosen UTC hour. Ordinary playback
+    // interpolates ten-minute ephemerides, including the Moon's topocentric motion.
+    const step = seasonal ? 86400000 : 600000;
+    const start = seasonal ? state.ms : Math.floor(state.ms / step) * step;
+    if (sampleSite !== state.site) {
+      firstSample = nextSample = null;
+      sampleSite = state.site;
+    }
+    if (firstSample?.ms !== start)
+      firstSample = nextSample?.ms === start ? nextSample : sampleSky(start, state.site);
+    if (nextSample?.ms !== start + step) nextSample = sampleSky(start + step, state.site);
+    const t = seasonal ? seasonFraction : (state.ms - start) / step;
+    frame = blendFrame(firstSample.frame, nextSample.frame, t);
+    for (const [i, obj] of ATLAS.entries()) {
+      let vec = fixedVectors[i], distance = null;
+      if (obj.body) {
+        const a = firstSample.bodies[i], b = nextSample.bodies[i];
+        vec = unit(blendVector(a.vec, b.vec, t));
+        distance = a.distance + (b.distance - a.distance) * t;
       }
-      oldEphemeris = state.ms;
+      const local = rotateEq(vec, frame);
+      positions.set(obj.id, { local, ...vectorHoriz(local), distance });
     }
-    for (const obj of ATLAS) {
-      const eq = equivalents.get(obj.id),
-        local = rotateEq(eq.vec, frame);
-      positions.set(obj.id, { local, ...vectorHoriz(local), distance: eq.distance });
-    }
-    oldSite = state.site.id;
     lastMatrixMS = state.ms;
+    lastSeasonFraction = seasonFraction;
   }
   function setCamera(state) {
     const az = state.az * RAD,
@@ -402,7 +438,7 @@ const Sky = (() => {
     }
   }
   function drawGuides(state, now, moving) {
-    if (now - lastLines < (moving ? 30 : 80)) return;
+    if (!moving && now - lastLines < 80) return;
     lastLines = now;
     ctx.clearRect(0, 0, width, height);
     if (state.lines && !state.quiet) {

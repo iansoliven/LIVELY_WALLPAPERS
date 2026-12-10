@@ -13,6 +13,6 @@ For a standalone preview, clone the repository and open `Space/index.html` in Ed
 
 ## Explore
 
-Drag to look around and scroll to zoom. Click a sky label and choose **Look closer**, or open **Object catalog** to explore 22 planets, stars, galaxies, and other objects. Use the clock to watch the sky turn or choose **Season sweep** to see how your view changes through the year.
+Drag to look around. Click or drag the zoom slider in the bottom bar to change magnification. Click a sky label and choose **Look closer**, or open **Object catalog** to explore 22 planets, stars, galaxies, and other objects. Use the clock to watch the sky turn or choose **Season sweep** to see how your view changes through the year.
 
 [Controls and observing guide](Space/README.md) · [Full-resolution 4K preview](Sidereal-4K.jpg) · [Image and data credits](Space/CREDITS.md)

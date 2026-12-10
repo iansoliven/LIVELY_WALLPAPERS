@@ -45,6 +45,7 @@
     selected: ATLAS[0],
     playing: true,
     speed: 60,
+    seasonFraction: 0,
     realtime: false,
     lines: saved.lines ?? true,
     labels: saved.labels ?? true,
@@ -68,10 +69,10 @@
     nativePaused = false,
     frame = 0,
     lastTick = 0,
-    lastPaint = 0,
+    nextPaint = 0,
+    viewChanged = true,
     lastHud = -Infinity;
-  let fps = 30,
-    seasonRemainder = 0,
+  let fps = 60,
     toastTimer,
     idleTimer,
     panelOpener = null,
@@ -98,8 +99,13 @@
   }
   function redraw() {
     lastHud = -Infinity;
-    lastPaint = -Infinity;
+    nextPaint = 0;
+    viewChanged = true;
     Sky.invalidate();
+    schedule();
+  }
+  function requestView() {
+    viewChanged = true;
     schedule();
   }
   function toast(msg) {
@@ -115,7 +121,7 @@
     state.speed = value;
     state.playing = true;
     state.realtime = false;
-    seasonRemainder = 0;
+    state.seasonFraction = 0;
     lastTick = 0;
     if (panel === "time") timePanel();
     redraw();
@@ -125,7 +131,7 @@
     state.ms = ms;
     state.realtime = false;
     lastTick = 0;
-    seasonRemainder = 0;
+    state.seasonFraction = 0;
     redraw();
   }
   function liveTime() {
@@ -259,6 +265,7 @@
     }
   }
   function openStudy(obj) {
+    endGestures();
     if (panel) closePanel(false);
     if (state.quiet) setQuiet("");
     selectObject(obj);
@@ -275,15 +282,18 @@
     Sky.updatePositions(state);
     refreshStudyFacts();
     ObjectStudy.open(obj);
+    syncZoomControls();
     $("dragHint").textContent = ObjectStudy.isPlate() ? "Drag to pan" : "Drag to rotate";
     $("backSky").focus({ preventScroll: true });
     redraw();
   }
   function backToSky() {
+    endGestures();
     state.study = false;
     $("study").hidden = true;
     $("atlas").classList.remove("studying");
     ObjectStudy.close();
+    syncZoomControls();
     $("dragHint").textContent = "Drag to look";
     $("closerBtn").focus({ preventScroll: true });
     redraw();
@@ -350,10 +360,7 @@
     $("playBtn")
       .querySelector("use")
       .setAttribute("href", state.playing ? "#i-pause" : "#i-play");
-    const z = state.study ? ObjectStudy.zoomValue : state.zoom;
-    $("zoomReset").textContent = z.toFixed(1) + "×";
-    $("zoomOut").disabled = z <= (state.study ? 0.65 : 0.7) + 0.001;
-    $("zoomIn").disabled = z >= (state.study ? 6 : 40) - 0.001;
+    syncZoomControls();
     const p = Sky.positions.get(state.selected.id);
     if (p) {
       const status = Sky.visibility(state, p)
@@ -377,19 +384,24 @@
   function run(now) {
     frame = 0;
     if (nativePaused || document.hidden) return;
+    const fast = state.speed === "season" || state.speed >= 600;
+    const moving = viewChanged || Boolean(slew) || Boolean(mouseDrag) || touches.size > 0;
+    const interval = 1000 / (fast || moving ? fps : Math.min(30, fps));
     if (lastTick && state.playing) {
-      const elapsed = Math.min(now - lastTick, 1800);
+      // Drop time lost to a stalled host instead of jumping minutes or hours in one frame.
+      const elapsed = Math.min(now - lastTick, Math.max(50, interval * 1.5));
       if (state.realtime) state.ms = Date.now();
       else if (state.speed === "season") {
-        seasonRemainder += elapsed;
-        const days = Math.floor(seasonRemainder / 1000);
+        state.seasonFraction += elapsed / 1000;
+        const days = Math.floor(state.seasonFraction);
         state.ms += days * DAY;
-        seasonRemainder -= days * 1000;
+        state.seasonFraction -= days;
       } else state.ms += elapsed * state.speed;
     }
     lastTick = now;
-    if (now - lastPaint >= 1000 / fps - 1 || (!state.playing && !slew)) {
-      lastPaint = now;
+    if (now + 0.75 >= nextPaint || (!state.playing && !slew)) {
+      // Preserve the frame cadence when a vsync arrives a fraction of a millisecond late.
+      nextPaint = nextPaint > 0 && now - nextPaint < interval ? nextPaint + interval : now + interval;
       Sky.updatePositions(state);
       if (slew) {
         const t = Sky.clamp((now - slew.start) / 650, 0, 1),
@@ -403,7 +415,8 @@
         state.alt = Sky.clamp(p.alt, -5, 89.8);
       }
       if (state.study) ObjectStudy.draw(now, state.playing);
-      else Sky.paint(state, now, Boolean(slew) || pointers.size > 0);
+      else Sky.paint(state, now, moving || fast);
+      viewChanged = false;
       if (now - lastHud > 230) {
         updateHUD();
         lastHud = now;
@@ -752,16 +765,35 @@
     Sky.invalidate();
     redraw();
   }
-  function zoom(factor, anchor) {
-    if (state.study) {
-      ObjectStudy.zoom(ObjectStudy.zoomValue * factor);
-      redraw();
-      return;
+  const slider = $("zoomSlider");
+  const touches = new Map();
+  let mouseDrag = null, pinchDistance = 0, suppressedPin = null;
+  function currentZoom() {
+    return state.study ? ObjectStudy.zoomValue : state.zoom;
+  }
+  function zoomLimits() {
+    return state.study ? [0.65, 6] : [0.7, 40];
+  }
+  function syncZoomControls() {
+    const value = currentZoom(), [min, max] = zoomLimits();
+    const fraction = Math.log(value / min) / Math.log(max / min);
+    const position = String(Math.round(fraction * 1000));
+    const text = (value === 0.65 ? "0.65" : value.toFixed(1)) + "×";
+    if (slider.value !== position || slider.getAttribute("aria-valuetext") !== text) {
+      slider.value = position;
+      slider.style.setProperty("--fill", fraction * 100 + "%");
+      slider.setAttribute("aria-valuetext", text);
     }
-    const old = state.zoom,
-      value = Sky.clamp(old * factor, 0.7, 40);
-    if (value === old) return;
-    if (anchor && !state.tracking) {
+    if ($("zoomReset").textContent !== text) $("zoomReset").textContent = text;
+    $("zoomOut").disabled = value <= min + 0.001;
+    $("zoomIn").disabled = value >= max - 0.001;
+  }
+  function setZoom(requested, anchor) {
+    const [min, max] = zoomLimits();
+    const value = Sky.clamp(requested, min, max);
+    if (value === currentZoom()) return;
+    if (state.study) ObjectStudy.zoom(value);
+    else if (anchor && !state.tracking) {
       Sky.setCamera(state);
       const before = Sky.vectorHoriz(Sky.ray(anchor.x, anchor.y));
       state.zoom = value;
@@ -770,88 +802,159 @@
       state.az = Sky.wrap(state.az + (((before.az - after.az + 540) % 360) - 180));
       state.alt = Sky.clamp(state.alt + before.alt - after.alt, -8, 89.8);
     } else state.zoom = value;
-    redraw();
+    syncZoomControls();
+    requestView();
+  }
+  function zoom(factor, anchor) {
+    setZoom(currentZoom() * factor, anchor);
   }
   function resetZoom() {
     if (state.study) ObjectStudy.reset();
     else state.zoom = 1;
-    redraw();
+    syncZoomControls();
+    requestView();
   }
-  const pointers = new Map();
-  let pinch = 0;
-  function bindSurface(el, study) {
-    el.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
-      activity();
-      if (panel) {
-        closePanel(false);
-        return;
-      }
-      el.setPointerCapture(e.pointerId);
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pointers.size === 2) {
-        const [a, b] = [...pointers.values()];
-        pinch = Math.hypot(a.x - b.x, a.y - b.y);
-      }
-      if (!study) detach();
-    });
-    el.addEventListener("pointermove", (e) => {
-      if (!pointers.has(e.pointerId)) return;
-      const prev = pointers.get(e.pointerId);
-      const x = e.clientX,
-        y = e.clientY;
-      pointers.set(e.pointerId, { x, y });
-      if (pointers.size === 2) {
-        const [a, b] = [...pointers.values()],
-          d = Math.hypot(a.x - b.x, a.y - b.y);
-        if (pinch > 2 && d > 2) zoom(d / pinch, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-        pinch = d;
-        return;
-      }
-      if (study) ObjectStudy.drag(x - prev.x, y - prev.y);
-      else {
-        const deg = 180 / Math.PI / Sky.getFocal();
-        state.az = Sky.wrap(
-          state.az - ((x - prev.x) * deg) / Math.max(0.24, Math.cos(state.alt * Sky.RAD)),
-        );
-        state.alt = Sky.clamp(state.alt + (y - prev.y) * deg, -8, 89.8);
-      }
-      redraw();
-    });
-    function release(e) {
-      pointers.delete(e.pointerId);
-      pinch = 0;
+  function setSliderFraction(fraction) {
+    const [min, max] = zoomLimits();
+    setZoom(min * Math.pow(max / min, Sky.clamp(fraction, 0, 1)));
+  }
+  slider.addEventListener("input", () => setSliderFraction(slider.valueAsNumber / 1000));
+  function slideAt(x) {
+    const rect = slider.getBoundingClientRect();
+    // The center of the 14-pixel thumb travels between these two endpoints.
+    setSliderFraction((x - rect.left - 7) / Math.max(1, rect.width - 14));
+  }
+  function gestureStart(target, x, y) {
+    const surface = target.closest?.("#skyInput, .pin, #study, #zoomSlider");
+    if (!surface || target.closest(".study-copy")) return null;
+    if (panel) closePanel(false);
+    if (surface === slider) {
+      if (!livelyHost) slider.focus({ preventScroll: true });
+      slideAt(x);
     }
-    el.addEventListener("pointerup", release);
-    el.addEventListener("pointercancel", release);
-    el.addEventListener("lostpointercapture", release);
-    el.addEventListener(
-      "wheel",
-      (e) => {
-        e.preventDefault();
-        activity();
-        zoom(Math.exp(-Sky.clamp(e.deltaY * (e.deltaMode === 1 ? 16 : 1), -450, 450) * 0.00165), {
-          x: e.clientX,
-          y: e.clientY,
-        });
-      },
-      { passive: false },
-    );
+    const mode = surface === slider ? "zoom" : state.study ? "study" : "sky";
+    return { mode, x, y, startX: x, startY: y, moved: false, pin: target.closest(".pin") };
   }
+  function gestureMove(g, x, y) {
+    if (g.mode === "zoom") {
+      slideAt(x);
+      return;
+    }
+    if (!g.moved) {
+      if (Math.hypot(x - g.startX, y - g.startY) < 3) return;
+      g.moved = true;
+      if (g.mode === "sky") detach();
+    }
+    const dx = x - g.x, dy = y - g.y;
+    g.x = x;
+    g.y = y;
+    if (g.mode === "study") ObjectStudy.drag(dx, dy);
+    else {
+      Sky.setCamera(state);
+      const deg = 180 / Math.PI / Sky.getFocal();
+      state.az = Sky.wrap(state.az - dx * deg / Math.max(0.24, Math.cos(state.alt * Sky.RAD)));
+      state.alt = Sky.clamp(state.alt + dy * deg, -8, 89.8);
+    }
+    requestView();
+  }
+  function endGestures() {
+    mouseDrag = null;
+    touches.clear();
+    pinchDistance = 0;
+    suppressedPin = null;
+  }
+  // Lively forwards separate mouse-down/up messages. Its mouse-move messages omit
+  // the held left-button flag, and the desktop WebView may decline pointer capture.
+  window.addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || e.sourceCapabilities?.firesTouchEvents) return;
+    suppressedPin = null;
+    mouseDrag = gestureStart(e.target, e.clientX, e.clientY);
+    if (mouseDrag) {
+      activity();
+      e.preventDefault();
+    }
+  }, true);
+  window.addEventListener("mousemove", (e) => {
+    if (!mouseDrag || e.sourceCapabilities?.firesTouchEvents) return;
+    if (!livelyHost && !(e.buttons & 1)) {
+      mouseDrag = null;
+      return;
+    }
+    gestureMove(mouseDrag, e.clientX, e.clientY);
+  }, true);
+  window.addEventListener("mouseup", (e) => {
+    if (e.button !== 0 || !mouseDrag || e.sourceCapabilities?.firesTouchEvents) return;
+    gestureMove(mouseDrag, e.clientX, e.clientY);
+    suppressedPin = mouseDrag.moved ? mouseDrag.pin : null;
+    mouseDrag = null;
+  }, true);
+  document.documentElement.addEventListener("mouseleave", () => { mouseDrag = null; });
+  window.addEventListener("blur", () => {
+    // A desktop WebView can lose focus to Explorer immediately after mouse-down.
+    if (!livelyHost) endGestures();
+  });
+
+  window.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" || e.button !== 0) return;
+    const g = gestureStart(e.target, e.clientX, e.clientY);
+    if (!g) return;
+    suppressedPin = null;
+    touches.set(e.pointerId, g);
+    try { e.target.setPointerCapture(e.pointerId); } catch {}
+    if (touches.size === 2) {
+      const [a, b] = touches.values();
+      if (a.mode === b.mode && a.mode !== "zoom") {
+        pinchDistance = Math.hypot(a.x - b.x, a.y - b.y);
+        a.moved = b.moved = true;
+        if (a.mode === "sky") detach();
+      }
+    }
+    if (g.mode === "zoom") e.preventDefault();
+  }, true);
+  window.addEventListener("pointermove", (e) => {
+    const g = touches.get(e.pointerId);
+    if (!g) return;
+    if (touches.size === 2 && pinchDistance > 0) {
+      g.x = e.clientX;
+      g.y = e.clientY;
+      const [a, b] = touches.values(), d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d > 2) {
+        zoom(d / pinchDistance, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+        pinchDistance = d;
+      }
+    } else gestureMove(g, e.clientX, e.clientY);
+  }, true);
+  function releaseTouch(e) {
+    const g = touches.get(e.pointerId);
+    if (!g) return;
+    if (g.moved && g.pin) suppressedPin = g.pin;
+    touches.delete(e.pointerId);
+    pinchDistance = 0;
+  }
+  window.addEventListener("pointerup", releaseTouch, true);
+  window.addEventListener("pointercancel", releaseTouch, true);
+  window.addEventListener("lostpointercapture", releaseTouch, true);
+  function suppressDraggedPin(e) {
+    if (e.detail && suppressedPin?.contains(e.target)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }
+  window.addEventListener("click", suppressDraggedPin, true);
+  window.addEventListener("dblclick", suppressDraggedPin, true);
+  document.addEventListener("wheel", (e) => {
+    if (!e.target.closest?.("#skyInput,.pin,#study,.zoom") || e.target.closest(".study-copy")) return;
+    e.preventDefault();
+    activity();
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+    const delta = Sky.clamp(e.deltaY * unit, -450, 450);
+    zoom(Math.exp(-delta * 0.00165), e.target.closest(".zoom") ? null : { x: e.clientX, y: e.clientY });
+  }, { passive: false });
+
   Sky.makeMarkers((obj) => {
     if (panel) closePanel(false);
     selectObject(obj);
   }, openStudy);
-  $("markers").addEventListener(
-    "wheel",
-    (e) => {
-      e.preventDefault();
-      zoom(Math.exp(-Sky.clamp(e.deltaY, -400, 400) * 0.00165), { x: e.clientX, y: e.clientY });
-    },
-    { passive: false },
-  );
-  bindSurface($("skyInput"), false);
-  bindSurface($("studyStage"), true);
   $("catalogBtn").onclick = () => openPanel("catalog", $("catalogBtn"));
   $("settingsBtn").onclick = () => openPanel("settings", $("settingsBtn"));
   $("siteBtn").onclick = () => openPanel("site", $("siteBtn"));
@@ -977,6 +1080,7 @@
   document.addEventListener("visibilitychange", () => {
     lastTick = 0;
     if (document.hidden) {
+      endGestures();
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
     } else {
@@ -986,14 +1090,18 @@
     }
   });
   window.livelyWallpaperPlaybackChanged = (data) => {
+    let paused;
     try {
       const value = typeof data === "string" ? JSON.parse(data) : data;
-      nativePaused = Boolean(value?.IsPaused ?? value?.isPaused ?? value === true);
+      paused = Boolean(value?.IsPaused ?? value?.isPaused ?? value === true);
     } catch {
       return;
     }
+    if (nativePaused === paused) return;
+    nativePaused = paused;
     lastTick = 0;
     if (nativePaused) {
+      endGestures();
       cancelAnimationFrame(frame);
       frame = 0;
     } else redraw();
@@ -1001,6 +1109,7 @@
   window.livelyPropertyListener = (key, value) => {
     if (!livelyHost) {
       livelyHost = true;
+      $("wheelHint").hidden = true;
       updateTaskbarInset();
     }
     switch (key) {
@@ -1020,7 +1129,7 @@
         state.quality = ["auto", "high", "light"][Number(value)] || "auto";
         break;
       case "fps":
-        fps = [15, 30, 60][Number(value)] || 30;
+        fps = [15, 30, 60][Number(value)] || 60;
         break;
       default:
         return;
@@ -1029,6 +1138,7 @@
     activity();
     redraw();
   };
+  $("wheelHint").hidden = livelyHost;
   selectObject(ATLAS[0]);
   updateTaskbarInset();
   Sky.size();
