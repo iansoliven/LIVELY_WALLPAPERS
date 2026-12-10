@@ -23,6 +23,8 @@
   --hair: rgba(205, 211, 222, 0.21);
   --edge: clamp(1.2rem, 3.3vw, 4rem);
   --foot: 5.15rem;
+  --taskbar-inset: max(var(--taskbar-height, 0px), env(safe-area-inset-bottom, 0px));
+  --footer-space: calc(var(--foot) + var(--taskbar-inset));
   font-size: clamp(14px, 0.43vw + 9.6px, 24px);
   font-family: DM, "Segoe UI", sans-serif;
 }
@@ -334,7 +336,7 @@ svg {
 #feature {
   z-index: 8;
   position: absolute;
-  bottom: calc(var(--foot) + 2.05rem);
+  bottom: calc(var(--footer-space) + 2.05rem);
   left: var(--edge);
   width: min(30rem, 44vw);
   pointer-events: none;
@@ -463,7 +465,7 @@ p {
   position: absolute;
   z-index: 8;
   right: var(--edge);
-  bottom: calc(var(--foot) + 2.03rem);
+  bottom: calc(var(--footer-space) + 2.03rem);
   width: 11.8rem;
   pointer-events: none;
 }
@@ -501,7 +503,7 @@ p {
 .footer {
   position: absolute;
   z-index: 12;
-  bottom: 0;
+  bottom: var(--taskbar-inset);
   left: 0;
   right: 0;
   min-height: var(--foot);
@@ -620,7 +622,7 @@ p {
   right: var(--edge);
   top: 5.25rem;
   width: 23rem;
-  max-height: calc(100% - 6.75rem);
+  max-height: calc(100% - var(--taskbar-inset) - 6.75rem);
   background: rgba(16, 23, 35, 0.98);
   color: var(--paper);
   border: 1px solid rgba(204, 202, 193, 0.26);
@@ -631,9 +633,9 @@ p {
 #panel.bottom-panel {
   left: var(--edge);
   right: auto;
-  bottom: calc(var(--foot) + 0.6rem);
+  bottom: calc(var(--footer-space) + 0.6rem);
   top: auto;
-  max-height: calc(100% - var(--foot) - 1.35rem);
+  max-height: calc(100% - var(--footer-space) - 1.35rem);
 }
 .panel-head {
   display: flex;
@@ -952,11 +954,11 @@ p {
 .study-copy {
   position: absolute;
   left: var(--edge);
-  top: 50%;
+  top: calc((100% - var(--taskbar-inset)) / 2);
   transform: translateY(-51%);
   width: 30%;
   max-width: 28rem;
-  max-height: calc(100% - var(--foot) - 5.3rem);
+  max-height: calc(100% - var(--footer-space) - 5.3rem);
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: #53606d transparent;
@@ -1013,7 +1015,7 @@ p {
 #plateCaption {
   position: absolute;
   right: var(--edge);
-  bottom: calc(var(--foot) + 0.8rem);
+  bottom: calc(var(--footer-space) + 0.8rem);
   font-size: 0.65rem;
   text-align: right;
   color: #bec4cc;
@@ -1101,7 +1103,7 @@ p {
   }
   #feature {
     width: min(90vw, 27rem);
-    bottom: calc(var(--foot) + 1.45rem);
+    bottom: calc(var(--footer-space) + 1.45rem);
   }
   #feature h1 {
     font-size: 4rem;
@@ -1156,7 +1158,7 @@ p {
   #panel {
     top: 4.1rem;
     width: min(25rem, calc(100% - 2 * var(--edge)));
-    max-height: calc(100% - 5.1rem);
+    max-height: calc(100% - var(--taskbar-inset) - 5.1rem);
   }
   #studyStage {
     inset: 4.2rem 0 auto;
@@ -1171,7 +1173,7 @@ p {
     transform: none;
     width: calc(100% - 2 * var(--edge));
     max-width: none;
-    max-height: calc(52% - var(--foot) - 0.45rem);
+    max-height: calc(52% - var(--footer-space) - 0.45rem);
   }
   .study-copy .text-action {
     margin: 0 0 0.4rem;
@@ -1239,7 +1241,7 @@ p {
     height: 2.15rem;
   }
   #feature {
-    bottom: calc(var(--foot) + 0.6rem);
+    bottom: calc(var(--footer-space) + 0.6rem);
   }
   #feature h1 {
     font-size: 3.5rem;
@@ -1253,10 +1255,10 @@ p {
   }
   #panel {
     top: 3.8rem;
-    max-height: calc(100% - 4.4rem);
+    max-height: calc(100% - var(--taskbar-inset) - 4.4rem);
   }
   .study-copy {
-    max-height: calc(100% - 7rem);
+    max-height: calc(100% - var(--taskbar-inset) - 7rem);
   }
 }
 @media (prefers-reduced-motion: reduce) {

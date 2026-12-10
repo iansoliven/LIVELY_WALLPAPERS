@@ -67,7 +67,8 @@ const Sky = (() => {
     pins = new Map(),
     equivalents = new Map();
   const ctx = $("guides").getContext("2d"),
-    compass = $("compass").getContext("2d");
+    compass = $("compass").getContext("2d"),
+    footer = document.querySelector(".footer");
   const lineGroups = window.SKY_LINES.flat(1).map((line) =>
     line.map(([ra, dec]) => sphere(ra, dec)),
   );
@@ -271,6 +272,7 @@ const Sky = (() => {
     const boxes = [],
       rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     const feature = $("feature").getBoundingClientRect();
+    const markerBottom = footer.getBoundingClientRect().top - 0.85 * rem;
     const ordered = [state.selected, ...ATLAS.filter((o) => o !== state.selected)];
     for (const obj of ordered) {
       const el = pins.get(obj.id),
@@ -288,7 +290,7 @@ const Sky = (() => {
         (screen.x < rem ||
           screen.x + w > width - 0.6 * rem ||
           screen.y < 4.8 * rem ||
-          screen.y > height - 6.0 * rem)
+          screen.y > markerBottom)
       )
         screen = null;
       if (

@@ -31,6 +31,7 @@
     { v: 3600, short: "3,600×", label: "1 hour / sec" },
     { v: "season", short: "1 d/s", label: "Season sweep" },
   ];
+  const taskbarClearances = ["auto", 0, 48, 64, 96, 128];
   let saved = {};
   try {
     saved = JSON.parse(localStorage.getItem("sidereal-preferences-v1") || "{}") || {};
@@ -51,6 +52,9 @@
     atmosphere: saved.atmosphere ?? true,
     fade: saved.fade ?? true,
     quality: ["auto", "high", "light"].includes(saved.quality) ? saved.quality : "auto",
+    taskbarClearance: taskbarClearances.includes(saved.taskbarClearance)
+      ? saved.taskbarClearance
+      : "auto",
     study: false,
     quiet: false,
     tracking: false,
@@ -60,6 +64,7 @@
     search = "",
     slew = null,
     quietReason = "",
+    livelyHost = Boolean(window.chrome?.webview),
     nativePaused = false,
     frame = 0,
     lastTick = 0,
@@ -80,10 +85,9 @@
         "sidereal-preferences-v1",
         JSON.stringify(
           Object.fromEntries(
-            ["lines", "labels", "terrain", "atmosphere", "fade", "quality"].map((k) => [
-              k,
-              state[k],
-            ]),
+            ["lines", "labels", "terrain", "atmosphere", "fade", "quality", "taskbarClearance"].map(
+              (k) => [k, state[k]],
+            ),
           ),
         ),
       );
@@ -591,6 +595,28 @@
     l.append(words, box);
     return l;
   }
+  function preferenceChoices(title, key, options) {
+    const group = document.createElement("div");
+    group.className = "choices";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", title);
+    for (const [value, text] of options) {
+      const selected = state[key] === value;
+      const button = btn("choice" + (selected ? " active" : ""), text, () => {
+        state[key] = value;
+        for (const choice of group.children) {
+          choice.classList.toggle("active", choice === button);
+          choice.setAttribute("aria-pressed", String(choice === button));
+        }
+        displayPrefs();
+        updateTaskbarInset();
+        redraw();
+      });
+      button.setAttribute("aria-pressed", String(selected));
+      group.append(button);
+    }
+    return group;
+  }
   function settingsPanel() {
     const body = $("panelBody");
     body.replaceChildren(
@@ -599,26 +625,18 @@
       toggleRow("Mountain horizon", "Show Big Bend’s measured ridgeline at that site.", "terrain"),
       toggleRow("Daylight", "Let the Sun brighten the sky as it rises.", "atmosphere"),
       toggleRow("Fade idle controls", "Move the pointer to restore them after one minute.", "fade"),
+      heading("Taskbar clearance"),
+      preferenceChoices(
+        "Taskbar clearance",
+        "taskbarClearance",
+        taskbarClearances.map((value) => [value, value === "auto" ? "Auto-detect" : value + " px"]),
+      ),
       heading("Sky detail"),
-    );
-    const choices = document.createElement("div");
-    choices.className = "choices";
-    for (const [v, label] of [
-      ["auto", "Automatic"],
-      ["high", "Full detail"],
-      ["light", "Lightweight"],
-    ]) {
-      const b = btn("choice" + (state.quality === v ? " active" : ""), label, () => {
-        state.quality = v;
-        displayPrefs();
-        settingsPanel();
-        redraw();
-      });
-      b.setAttribute("aria-pressed", state.quality === v);
-      choices.append(b);
-    }
-    body.append(
-      choices,
+      preferenceChoices("Sky detail", "quality", [
+        ["auto", "Automatic"],
+        ["high", "Full detail"],
+        ["light", "Lightweight"],
+      ]),
       para("Automatic loads the 4K sky faces for high-resolution displays and close views."),
     );
     const credits = document.createElement("details");
@@ -920,11 +938,41 @@
       redraw();
     }
   });
+  function detectTaskbarHeight() {
+    const { height, availHeight, availTop, width, availWidth } = window.screen;
+    // A borderless wallpaper can have a different page zoom from the Windows desktop.
+    const frameHeight =
+      livelyHost && window.outerHeight >= height - 1 ? window.outerHeight : window.innerHeight;
+    if (height <= 0 || frameHeight < height - 1) return 0;
+    const pageScale = window.innerHeight / frameHeight;
+    const reserved = height - availHeight;
+    if (availHeight > 0 && reserved > 0) {
+      // Both coordinates include the monitor's origin, which can be negative.
+      const top = availTop - window.screenY;
+      const topInset = top >= 0 && top <= reserved ? top : 0;
+      return (reserved - topInset) * pageScale;
+    }
+    // Some wallpaper hosts report the whole monitor as available even with a visible taskbar.
+    const sideDock = availWidth > 0 && availWidth < width;
+    return livelyHost && !sideDock ? 48 * pageScale : 0;
+  }
+  function updateTaskbarInset() {
+    const value = state.taskbarClearance === "auto" ? detectTaskbarHeight() : state.taskbarClearance;
+    const pixels = Math.ceil(value) + "px";
+    const style = document.documentElement.style;
+    if (style.getPropertyValue("--taskbar-height") !== pixels) {
+      style.setProperty("--taskbar-height", pixels);
+      redraw();
+    }
+  }
   function resize() {
+    updateTaskbarInset();
     Sky.size();
     redraw();
   }
   window.addEventListener("resize", resize);
+  window.screen.addEventListener?.("change", updateTaskbarInset);
+  window.addEventListener("focus", updateTaskbarInset);
   document.fonts?.ready.then(resize);
   document.addEventListener("visibilitychange", () => {
     lastTick = 0;
@@ -932,6 +980,7 @@
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
     } else {
+      updateTaskbarInset();
       redraw();
       activity();
     }
@@ -950,6 +999,10 @@
     } else redraw();
   };
   window.livelyPropertyListener = (key, value) => {
+    if (!livelyHost) {
+      livelyHost = true;
+      updateTaskbarInset();
+    }
     switch (key) {
       case "labels":
       case "lines":
@@ -977,6 +1030,7 @@
     redraw();
   };
   selectObject(ATLAS[0]);
+  updateTaskbarInset();
   Sky.size();
   Sky.updatePositions(state);
   updateHUD();
