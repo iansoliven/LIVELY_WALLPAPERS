@@ -101,13 +101,22 @@ const Sky = (() => {
   let daylight = 0,
     horizonY = 0;
   const BASE_FOV = 69;
-  function makeFace(container, name, src) {
-    const radius = container.id === "skyCube" ? 2048 : 1024,
-      [n, u, v] = faces[name],
-      img = new Image();
+  const SKY_LAYER = 2304, GROUND_LAYER = 2048;
+  function makeFace(name, src, pixels) {
+    const img = new Image();
     img.className = "face";
     img.alt = "";
     img.draggable = false;
+    img.src = src;
+    sizeFace(img, name, pixels);
+    return img;
+  }
+  function sizeFace(img, name, pixels) {
+    // The camera sits at the cube center. Its radius controls compositor tile
+    // allocation without changing the field of view or the output resolution.
+    const radius = Math.round(pixels / (2 * Math.max(1, window.devicePixelRatio)));
+    if (img.style.width === radius * 2 + "px") return;
+    const [n, u, v] = faces[name];
     img.style.width = img.style.height = radius * 2 + "px";
     // A fraction of a texel of overlap closes rasterization seams between planes.
     const s = 1.0006,
@@ -123,17 +132,49 @@ const Sky = (() => {
       1,
     ];
     img.style.transform = "matrix3d(" + m.join(",") + ")";
-    img.src = src;
-    container.append(img);
-    return img;
   }
+  const groundFaces = ["px", "nx", "py", "ny", "nz"];
   for (const name of Object.keys(faces)) {
-    skyImages[name] = makeFace($("skyCube"), name, "assets/sky/" + name + ".jpg");
-    if (name !== "pz") makeFace($("groundCube"), name, "assets/terrain/" + name + ".webp");
+    skyImages[name] = makeFace(name, "assets/sky/" + name + ".jpg", SKY_LAYER);
+    $("skyCube").append(skyImages[name]);
+  }
+  let requestedLandscape = null, failedLandscape = null;
+  async function setLandscape(id) {
+    requestedLandscape = id;
+    failedLandscape = null;
+    const cube = $("groundCube");
+    const ground = $("groundWindow");
+    const flat = $("flatGround");
+    ground.hidden = true;
+    flat.hidden = false;
+    if (!id) return;
+    if (cube.dataset.site !== id) {
+      const prefix = id === "bend" ? "" : id + "-";
+      const images = groundFaces.map((name) =>
+        makeFace(name, "assets/terrain/" + prefix + name + ".webp", GROUND_LAYER),
+      );
+      // Decode just the requested panorama and swap its five faces together.
+      try {
+        await Promise.all(images.map((image) => image.decode()));
+      } catch {
+        if (requestedLandscape === id) {
+          failedLandscape = id;
+          ground.dispatchEvent(new Event("error"));
+        }
+        return;
+      }
+      if (requestedLandscape !== id) return;
+      cube.replaceChildren(...images);
+      cube.dataset.site = id;
+    }
+    ground.hidden = false;
+    flat.hidden = true;
   }
   function size() {
     width = window.innerWidth;
     height = window.innerHeight;
+    for (const [i, img] of Array.from($("groundCube").children).entries())
+      sizeFace(img, groundFaces[i], GROUND_LAYER);
     nativeScale = Math.min(
       window.devicePixelRatio || 1,
       4096 / Math.max(width, height),
@@ -262,11 +303,12 @@ const Sky = (() => {
     return v.map((n) => n / l);
   }
   function ridge(state, az) {
-    if (!state.terrain || !state.site.basin) return 0;
-    const p = (wrap(az) / 360) * BASIN_RIDGE.length,
+    const horizon = state.site.horizon;
+    if (!state.terrain || !horizon || failedLandscape === state.site.id) return 0;
+    const p = (wrap(az) / 360) * horizon.length,
       i = Math.floor(p),
       t = p - i;
-    return BASIN_RIDGE[i] * (1 - t) + BASIN_RIDGE[(i + 1) % BASIN_RIDGE.length] * t;
+    return horizon[i] * (1 - t) + horizon[(i + 1) % horizon.length] * t;
   }
   function visibility(state, p) {
     return p.alt >= ridge(state, p.az);
@@ -294,6 +336,9 @@ const Sky = (() => {
       if (needed.has(name)) img.lastHigh = now;
       const high = detailed && (needed.has(name) || now - (img.lastHigh ?? -1e8) < 3000);
       const src = "assets/sky/" + name + (high ? "-4k" : "") + ".jpg";
+      // Wide views can expose five faces. Keep those layers compact on HiDPI
+      // screens and reserve full-size layers for close views of a single face.
+      sizeFace(img, name, needed.size === 1 && needed.has(name) ? 4096 : SKY_LAYER);
       if (img.getAttribute("src") !== src) img.src = src;
     }
   }
@@ -560,8 +605,8 @@ const Sky = (() => {
     const sun = positions.get("sun"),
       k = clamp((sun.alt + 14) / 20, 0, 1);
     daylight = state.atmosphere ? k * k * (3 - 2 * k) : 0;
-    const terrain = state.site.basin && state.terrain;
-    const envKey = [terrain, Math.round(horizonY), Math.round(daylight * 100)].join("/");
+    const landscape = state.terrain && state.site.horizon ? state.site.id : "";
+    const envKey = [landscape, Math.round(horizonY), Math.round(daylight * 100)].join("/");
     if (envKey !== terrainKey) {
       terrainKey = envKey;
       $("daylight").style.opacity = (daylight * 0.97).toFixed(3);
@@ -569,10 +614,9 @@ const Sky = (() => {
         "linear-gradient(180deg,#38648c 0%,#87a8b9 " +
         Math.max(15, clamp((horizonY / height) * 100, 0, 110) - 7) +
         "%,#d9b39b 100%)";
-      $("groundWindow").style.display = terrain ? "block" : "none";
+      if (requestedLandscape !== landscape) setLandscape(landscape);
       $("groundWindow").style.filter =
-        daylight > 0.01 ? "brightness(" + (1 + daylight * 1.8).toFixed(2) + ")" : "none";
-      $("flatGround").style.display = terrain ? "none" : "block";
+        daylight > 0.01 ? "brightness(" + (1 + daylight * 0.92).toFixed(2) + ")" : "none";
       $("flatGround").style.background =
         "linear-gradient(to bottom, transparent " +
         (horizonY - 88) +

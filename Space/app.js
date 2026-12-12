@@ -4,7 +4,7 @@
   const icon = (name) => '<svg aria-hidden="true"><use href="#i-' + name + '"/></svg>';
   const DAY = 86400000,
     INTRO = Date.UTC(2026, 7, 13, 3, 10);
-  function site(id, name, lat, lon, elev, zone, basin = false) {
+  function site(id, name, lat, lon, elev, zone, view = null) {
     return {
       id,
       name,
@@ -12,17 +12,18 @@
       lon,
       elev,
       zone,
-      basin,
+      view,
+      horizon: SITE_HORIZONS[id],
       observer: new Astronomy.Observer(lat, lon, elev),
     };
   }
   const sites = [
-    site("bend", "Big Bend, Texas", 29.2724, -103.3023, 1628, "America/Chicago", true),
-    site("chicago", "Chicago, Illinois", 41.8781, -87.6298, 181, "America/Chicago"),
-    site("hawaii", "Maunakea, Hawaiʻi", 19.8206, -155.4681, 4205, "Pacific/Honolulu"),
-    site("paranal", "Paranal, Chile", -24.627, -70.404, 2635, "America/Santiago"),
-    site("greenwich", "Greenwich, England", 51.4779, -0.0015, 46, "Europe/London"),
-    site("sydney", "Sydney, Australia", -33.8688, 151.2093, 58, "Australia/Sydney"),
+    site("bend", "Big Bend, Texas", 29.2724, -103.3023, 1628, "America/Chicago", { az: 141, alt: 25 }),
+    site("chicago", "Chicago, Illinois", 41.8781, -87.6298, 181, "America/Chicago", { az: 307, alt: 18 }),
+    site("hawaii", "Maunakea, Hawaiʻi", 19.8206, -155.4681, 4205, "Pacific/Honolulu", { az: 255, alt: 17 }),
+    site("paranal", "Paranal, Chile", -24.627, -70.404, 2635, "America/Santiago", { az: 198, alt: 19 }),
+    site("greenwich", "Greenwich, England", 51.4779, -0.0015, 46, "Europe/London", { az: 350, alt: 16 }),
+    site("sydney", "Sydney, Australia", -33.8688, 151.2093, 58, "Australia/Sydney", { az: 301, alt: 16 }),
   ];
   const speeds = [
     { v: 1, short: "1×", label: "Real time" },
@@ -39,8 +40,7 @@
   const state = {
     ms: INTRO,
     site: sites[0],
-    az: 155,
-    alt: 27,
+    ...sites[0].view,
     zoom: 1,
     selected: ATLAS[0],
     playing: true,
@@ -254,7 +254,7 @@
     return (
       e +
       " · " +
-      (Sky.visibility(state, p) ? "Above horizon" : p.alt < 0 ? "Below horizon" : "Behind terrain")
+      (Sky.visibility(state, p) ? "Above horizon" : p.alt < 0 ? "Below horizon" : "Behind landscape")
     );
   }
   function distanceLabel(obj) {
@@ -479,6 +479,7 @@
     siteFormats = null;
     lastFeatureVisibility = null;
     detach();
+    if (state.terrain && s.view) Object.assign(state, s.view, { zoom: 1 });
     closePanel();
     Sky.invalidate();
     Sky.updatePositions(state);
@@ -490,7 +491,7 @@
     if (!p) return;
     const status = Sky.visibility(state, p)
       ? "visible"
-      : p.alt < 0 ? "Below the horizon" : "Behind the ridgeline";
+      : p.alt < 0 ? "Below the horizon" : "Behind the landscape";
     if (status !== lastFeatureVisibility) {
       lastFeatureVisibility = status;
       $("transitBtn").hidden = status === "visible";
@@ -822,7 +823,7 @@
     body.replaceChildren(
       toggleRow("Object labels", "Names and selection markers in the sky.", "labels"),
       toggleRow("Constellation lines", "Connect the guide stars. Point at a line to identify its figure.", "lines"),
-      toggleRow("Mountain horizon", "Show Big Bend’s measured ridgeline at that site.", "terrain"),
+      toggleRow("Site landscapes", "Show the illustrated panorama for each preset observing site.", "terrain"),
       toggleRow("Daylight", "Let the Sun brighten the sky as it rises.", "atmosphere"),
       toggleRow("Fade idle controls", "Move the pointer to restore them after one minute.", "fade"),
       heading("Taskbar clearance"),
@@ -849,7 +850,7 @@
         "Constellation figures come from D3-Celestial, stellar measurements from HYG, and deep-sky positions from OpenNGC and D3-Celestial. Research photographs are credited to their observing teams in CREDITS.md.",
       ),
       para(
-        "Big Bend relief uses U.S. Geological Survey elevation data via Mapzen. Other sites use a level horizon. Planet maps are by Solar System Scope.",
+        "Site panoramas are AI illustrations. Big Bend’s relief is guided by U.S. Geological Survey elevation data via Mapzen. Planet maps are by Solar System Scope.",
       ),
     );
     body.append(credits);
@@ -902,6 +903,12 @@
     for (const s of [...sites, ...(customSite ? [customSite] : [])]) {
       const b = btn("site-row", "", () => setSite(s)),
         words = document.createElement("span");
+      if (s.view) {
+        const thumbnail = new Image();
+        thumbnail.src = "assets/terrain/" + s.id + "-preview.webp";
+        thumbnail.alt = "";
+        b.append(thumbnail);
+      }
       const n = document.createElement("strong"),
         c = document.createElement("small");
       n.textContent = s.name;
@@ -927,7 +934,7 @@
     details.innerHTML =
       '<summary>Enter coordinates</summary><form class="input-row"><label>Latitude<input aria-label="Latitude" required type="number" min="-90" max="90" step="any" placeholder="29.27"></label><label>Longitude<input aria-label="Longitude" required type="number" min="-180" max="180" step="any" placeholder="−103.30"></label><button class="choice">Apply</button></form>';
     details.append(
-      para("Use negative values for south and west. Custom sites display time in UTC."),
+      para("Use negative values for south and west. Custom sites use a level horizon and UTC."),
     );
     details.querySelector("form").onsubmit = (e) => {
       e.preventDefault();
@@ -946,9 +953,7 @@
     setTime(INTRO);
     state.site = sites[0];
     siteFormats = null;
-    state.az = 155;
-    state.alt = 27;
-    state.zoom = 1;
+    Object.assign(state, sites[0].view, { zoom: 1 });
     state.speed = 60;
     state.playing = true;
     selectObject(ATLAS[0]);
@@ -1320,6 +1325,7 @@
     redraw();
   }
   window.addEventListener("resize", resize);
+  $("groundWindow").addEventListener("error", redraw);
   window.screen.addEventListener?.("change", updateTaskbarInset);
   window.addEventListener("focus", updateTaskbarInset);
   document.fonts?.ready.then(resize);

@@ -1,6 +1,6 @@
 # Sidereal — Earth Sky Atlas
 
-An interactive 4K wallpaper for [Lively Wallpaper](https://www.rocksdanister.com/lively/). Watch the Milky Way rise above the Chisos Mountains in Big Bend, Texas, or set your own observing location. Earth's rotation and orbit change which objects appear in your sky.
+An interactive 4K wallpaper for [Lively Wallpaper](https://www.rocksdanister.com/lively/). Watch the Milky Way rise above the Chisos Mountains in Big Bend, Texas. Visit six panoramic landscapes or set your own observing location. Earth's rotation and orbit change which objects appear in your sky.
 
 ![The Milky Way over the Chisos Mountains in Sidereal](Space/preview.jpg)
 
@@ -12,6 +12,10 @@ An interactive 4K wallpaper for [Lively Wallpaper](https://www.rocksdanister.com
 For a standalone preview, clone the repository and open `Space/index.html` in Edge or Chrome. All imagery and astronomy calculations work offline.
 
 ## Explore
+
+Choose **Observing site** at bottom left to switch between Big Bend, Chicago, Maunakea, Paranal, Greenwich, and Sydney. Drag to look around the full 360° panorama. The illustrated skyline stays fixed while stars rise and set behind it. Switch off **Sky settings → Site landscapes** for a level horizon.
+
+![The six Sidereal landscapes at the same instant, from the Chisos Mountains to Sydney Harbour](Sidereal-landscapes.jpg)
 
 Sidereal has **990 selectable targets**. Explore all 88 constellations, 860 catalog stars plus the Sun, 14 galaxies, 11 nebulae and supernova remnants, eight star clusters, seven planets, and the Moon.
 

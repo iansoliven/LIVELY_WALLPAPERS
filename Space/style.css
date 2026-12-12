@@ -144,7 +144,6 @@ svg {
 }
 #flatGround {
   pointer-events: none;
-  display: none;
 }
 #skyInput {
   z-index: 4;
@@ -977,6 +976,21 @@ p {
   color: var(--gold);
   font-size: 0.68rem;
   letter-spacing: 0.06em;
+}
+.site-row {
+  gap: 0.7rem;
+}
+.site-row img {
+  flex: none;
+  width: 4.3rem;
+  height: 2.7rem;
+  border-radius: 0.3rem;
+  object-fit: cover;
+  background: #0d1420;
+}
+.site-row:has(.current) img {
+  outline: 1px solid var(--gold);
+  outline-offset: 2px;
 }
 .group-title {
   color: #beac89;

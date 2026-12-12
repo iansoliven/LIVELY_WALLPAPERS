@@ -18,7 +18,18 @@ The opening scene is **August 12, 2026 at 10:10 p.m. CDT** in the Chisos Basin a
 
 **Season sweep** advances one day per second at a fixed UTC hour and blends the views between consecutive dates. The ordinary clock speeds show Earth's daily rotation. At **10 minutes per second** and **1 hour per second**, the stars, constellation lines and planet markers move together on each rendered frame. Site clocks follow local daylight-saving rules. The date entry uses UTC.
 
-Six observing sites and custom latitude/longitude are available from the location control. Big Bend has a terrain horizon derived from local elevations. Other sites have a level horizon.
+Open **Observing site** at bottom left to see previews of the six landscapes. Choosing a preset frames its landmark at 1× and keeps the same instant in the simulation. Drag to look in any direction. Use the eye button to enjoy the panorama without labels.
+
+| Observing site | View |
+| --- | --- |
+| Big Bend, Texas | The Chisos Mountains and desert scrub, with a view through the Window toward the west |
+| Chicago, Illinois | Downtown towers reflected in Lake Michigan and a lighthouse along the shore |
+| Maunakea, Hawaiʻi | Observatory domes and volcanic slopes above the clouds |
+| Paranal, Chile | The Very Large Telescope on a high desert ridge |
+| Greenwich, England | The park, the London skyline and a path through the trees |
+| Sydney, Australia | The Opera House, Harbour Bridge and sailboats in the harbour |
+
+The panoramas are AI illustrations inspired by each site. The sky uses the site's latitude, longitude and elevation. Visibility follows the illustrated skyline, so a star can disappear behind a tower or ridge. For an unobstructed horizon, turn off **Sky settings → Site landscapes**. **Enter coordinates** uses a level horizon and displays the time in UTC.
 
 ## Display and input
 
