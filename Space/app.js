@@ -52,6 +52,7 @@
     terrain: saved.terrain ?? true,
     atmosphere: saved.atmosphere ?? true,
     fade: saved.fade ?? true,
+    motion: ["adaptive", "eco", "smooth"].includes(saved.motion) ? saved.motion : "adaptive",
     quality: ["auto", "high", "light"].includes(saved.quality) ? saved.quality : "auto",
     taskbarClearance: taskbarClearances.includes(saved.taskbarClearance)
       ? saved.taskbarClearance
@@ -68,11 +69,9 @@
     quietReason = "",
     livelyHost = Boolean(window.chrome?.webview),
     nativePaused = false,
-    frame = 0,
-    lastTick = 0,
-    nextPaint = 0,
     viewChanged = true,
     lastHud = -Infinity;
+  const playback = Playback.createLoop(run);
   let fps = 60,
     toastTimer,
     idleTimer,
@@ -90,7 +89,7 @@
         "sidereal-preferences-v1",
         JSON.stringify(
           Object.fromEntries(
-            ["lines", "labels", "terrain", "atmosphere", "fade", "quality", "taskbarClearance"].map(
+            ["lines", "labels", "terrain", "atmosphere", "fade", "quality", "motion", "taskbarClearance"].map(
               (k) => [k, state[k]],
             ),
           ),
@@ -98,19 +97,15 @@
       );
     } catch {}
   }
-  function schedule() {
-    if (!frame && !document.hidden && !nativePaused) frame = requestAnimationFrame(run);
-  }
   function redraw() {
     lastHud = -Infinity;
-    nextPaint = 0;
     viewChanged = true;
     Sky.invalidate();
-    schedule();
+    if (!document.hidden && !nativePaused) playback.request();
   }
   function requestView() {
     viewChanged = true;
-    schedule();
+    if (!document.hidden && !nativePaused) playback.request(fps);
   }
   function toast(msg) {
     $("toast").textContent = msg;
@@ -126,7 +121,7 @@
     state.playing = true;
     state.realtime = false;
     state.seasonFraction = 0;
-    lastTick = 0;
+    playback.resetClock();
     if (panel === "time") timePanel();
     redraw();
   }
@@ -134,7 +129,7 @@
     if (!Number.isFinite(ms)) return;
     state.ms = ms;
     state.realtime = false;
-    lastTick = 0;
+    playback.resetClock();
     state.seasonFraction = 0;
     redraw();
   }
@@ -150,7 +145,7 @@
   function togglePlay() {
     state.playing = !state.playing;
     if (!state.playing) state.realtime = false;
-    lastTick = 0;
+    playback.resetClock();
     if (panel === "time") timePanel();
     redraw();
   }
@@ -264,9 +259,12 @@
   function altitudeLabel(obj) {
     return obj.figure ? "Marker altitude" : "Local altitude";
   }
+  function setText(el, text) {
+    if (el.textContent !== text) el.textContent = text;
+  }
   function refreshPopupFacts() {
-    $("popupDistance").textContent = distanceText(popup.object);
-    $("popupAltitude").textContent = visibilityText(popup.object);
+    setText($("popupDistance"), distanceText(popup.object));
+    setText($("popupAltitude"), visibilityText(popup.object));
   }
   function positionObjectPopup(anchor) {
     if (!popup) return;
@@ -395,8 +393,8 @@
         row.append(document.createElement("dt"), document.createElement("dd"));
         dl.append(row);
       }
-      row.firstChild.textContent = facts[i][0];
-      row.lastChild.textContent = facts[i][1];
+      setText(row.firstChild, facts[i][0]);
+      setText(row.lastChild, facts[i][1]);
     }
   }
   function openStudy(obj) {
@@ -501,34 +499,32 @@
   function updateHUD() {
     checkDesktopWorkArea();
     const t = astronomicalTime();
-    $("dateText").textContent = t.date;
-    $("timeText").textContent = t.time;
-    $("siteText").textContent = state.site.name;
-    $("speedBtn").textContent = speed().short;
-    $("playBtn").setAttribute("aria-label", state.playing ? "Pause time" : "Resume time");
-    $("playBtn").title = state.playing ? "Pause time" : "Resume time";
-    $("playBtn")
-      .querySelector("use")
-      .setAttribute("href", state.playing ? "#i-pause" : "#i-play");
+    setText($("dateText"), t.date);
+    setText($("timeText"), t.time);
+    setText($("siteText"), state.site.name);
+    setText($("speedBtn"), speed().short);
+    const play = $("playBtn"), label = state.playing ? "Pause time" : "Resume time";
+    if (play.title !== label) {
+      play.title = label;
+      play.setAttribute("aria-label", label);
+      play.querySelector("use").setAttribute("href", state.playing ? "#i-pause" : "#i-play");
+    }
     syncZoomControls();
     if (popup) refreshPopupFacts();
     updateFeatureVisibility(popup?.object || state.selected);
     if (state.study) {
       refreshStudyFacts();
-      $("dragHint").textContent = ObjectStudy.isPlate() ? "Drag to pan" : "Drag to rotate";
-      $("plateCaption").textContent = ObjectStudy.caption();
+      setText($("dragHint"), ObjectStudy.isPlate() ? "Drag to pan" : "Drag to rotate");
+      setText($("plateCaption"), ObjectStudy.caption());
     }
     if (panel === "catalog") updateListAltitudes();
   }
-  function run(now) {
-    frame = 0;
-    if (nativePaused || document.hidden) return;
+  function run(now, elapsed) {
+    if (nativePaused || document.hidden) return 0;
     const fast = state.speed === "season" || state.speed >= 600;
-    const moving = viewChanged || Boolean(slew) || Boolean(mouseDrag) || touches.size > 0;
-    const interval = 1000 / (fast || moving ? fps : Math.min(30, fps));
-    if (lastTick && state.playing) {
-      // Drop time lost to a stalled host instead of jumping minutes or hours in one frame.
-      const elapsed = Math.min(now - lastTick, Math.max(50, interval * 1.5));
+    const moving = viewChanged || Boolean(slew);
+    viewChanged = false;
+    if (state.playing) {
       if (state.realtime) state.ms = Date.now();
       else if (state.speed === "season") {
         state.seasonFraction += elapsed / 1000;
@@ -537,34 +533,29 @@
         state.seasonFraction -= days;
       } else state.ms += elapsed * state.speed;
     }
-    lastTick = now;
-    if (now + 0.75 >= nextPaint || (!state.playing && !slew)) {
-      // Preserve the frame cadence when a vsync arrives a fraction of a millisecond late.
-      nextPaint = nextPaint > 0 && now - nextPaint < interval ? nextPaint + interval : now + interval;
-      Sky.updatePositions(state);
-      if (slew) {
-        const t = Sky.clamp((now - slew.start) / 650, 0, 1),
-          v = 1 - (1 - t) ** 3;
-        state.az = Sky.wrap(slew.a + (slew.toA - slew.a) * v);
-        state.alt = slew.b + (slew.toB - slew.b) * v;
-        if (t === 1) slew = null;
-      } else if (state.tracking) {
-        const p = Sky.positions.get(state.selected.id);
-        state.az = p.az;
-        state.alt = Sky.clamp(p.alt, -5, 89.8);
-      }
-      if (state.study) ObjectStudy.draw(now, state.playing);
-      else {
-        const anchor = Sky.paint(state, now, moving || fast, popup?.object || state.selected);
-        if (popup) positionObjectPopup(anchor);
-      }
-      viewChanged = false;
-      if (now - lastHud > 230) {
-        updateHUD();
-        lastHud = now;
-      }
+    Sky.updatePositions(state);
+    if (slew) {
+      const t = Sky.clamp((now - slew.start) / 650, 0, 1),
+        v = 1 - (1 - t) ** 3;
+      state.az = Sky.wrap(slew.a + (slew.toA - slew.a) * v);
+      state.alt = slew.b + (slew.toB - slew.b) * v;
+      if (t === 1) slew = null;
+    } else if (state.tracking) {
+      const p = Sky.positions.get(state.selected.id);
+      state.az = p.az;
+      state.alt = Sky.clamp(p.alt, -5, 89.8);
     }
-    if (state.playing || slew) schedule();
+    if (state.study) ObjectStudy.draw(now, state.playing);
+    else {
+      const anchor = Sky.paint(state, now, moving || fast, popup?.object || state.selected);
+      if (popup) positionObjectPopup(anchor);
+    }
+    if (!state.quiet && now - lastHud > 230) {
+      updateHUD();
+      lastHud = now;
+    }
+    if (!state.playing && !slew) return 0;
+    return Playback.rate(state, fps, moving, state.study && ObjectStudy.isPlate());
   }
 
   const panelNames = {
@@ -769,9 +760,12 @@
       const el = b.lastElementChild,
         visible = Sky.visibility(state, p);
       el.classList.toggle("down", !visible);
-      el.textContent = (visible ? "↗ " : "↘ ") + Math.abs(p.alt).toFixed(0) + "°";
-      el.title = visibilityText(ATLAS_BY_ID.get(b.dataset.object));
-      el.setAttribute("aria-label", el.title);
+      setText(el, (visible ? "↗ " : "↘ ") + Math.abs(p.alt).toFixed(0) + "°");
+      const title = visibilityText(ATLAS_BY_ID.get(b.dataset.object));
+      if (el.title !== title) {
+        el.title = title;
+        el.setAttribute("aria-label", title);
+      }
     }
   }
   function toggleRow(text, note, key) {
@@ -821,6 +815,13 @@
   function settingsPanel() {
     const body = $("panelBody");
     body.replaceChildren(
+      heading("Background motion"),
+      preferenceChoices("Background motion", "motion", [
+        ["adaptive", "Adaptive"],
+        ["eco", "Eco"],
+        ["smooth", "Smooth"],
+      ]),
+      para("At the opening speed and zoom, Adaptive targets 5 fps, Eco 2 fps and Smooth up to 30 fps. Dragging and zooming use your full frame limit."),
       toggleRow("Object labels", "Names and selection markers in the sky.", "labels"),
       toggleRow("Constellation lines", "Connect the guide stars. Point at a line to identify its figure.", "lines"),
       toggleRow("Site landscapes", "Show the illustrated panorama for each preset observing site.", "terrain"),
@@ -1330,11 +1331,9 @@
   window.addEventListener("focus", updateTaskbarInset);
   document.fonts?.ready.then(resize);
   document.addEventListener("visibilitychange", () => {
-    lastTick = 0;
     if (document.hidden) {
       endGestures();
-      if (frame) cancelAnimationFrame(frame);
-      frame = 0;
+      playback.stop();
     } else {
       updateTaskbarInset();
       redraw();
@@ -1351,11 +1350,9 @@
     }
     if (nativePaused === paused) return;
     nativePaused = paused;
-    lastTick = 0;
     if (nativePaused) {
       endGestures();
-      cancelAnimationFrame(frame);
-      frame = 0;
+      playback.stop();
     } else {
       updateTaskbarInset();
       redraw();

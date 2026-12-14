@@ -180,6 +180,8 @@ svg {
 }
 .pin {
   z-index: 1;
+  /* Move the visible markers without repainting the entire overlay. */
+  will-change: transform;
   touch-action: none;
   position: absolute;
   left: 0;

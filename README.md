@@ -11,6 +11,8 @@ An interactive 4K wallpaper for [Lively Wallpaper](https://www.rocksdanister.com
 
 For a standalone preview, clone the repository and open `Space/index.html` in Edge or Chrome. All imagery and astronomy calculations work offline.
 
+For laptops, try **Sky settings → Background motion → Eco**. At the opening speed and zoom, Eco draws two frames per second while the sky drifts. The default **Adaptive** mode draws five. Both keep the simulation clock running at the selected speed and respond to dragging and zooming at your frame limit.
+
 ## Explore
 
 Choose **Observing site** at bottom left to switch between Big Bend, Chicago, Maunakea, Paranal, Greenwich, and Sydney. Drag to look around the full 360° panorama. The illustrated skyline stays fixed while stars rise and set behind it. Switch off **Sky settings → Site landscapes** for a level horizon.

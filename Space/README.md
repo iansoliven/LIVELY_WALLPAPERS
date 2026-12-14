@@ -33,7 +33,17 @@ The panoramas are AI illustrations inspired by each site. The sky uses the site'
 
 ## Display and input
 
-The sky fills the display, including **3840 × 2160 UHD**. Automatic detail selects the high-resolution sky faces for large displays and closer views. **Sky settings → Sky detail** also offers full detail and a lightweight mode. The wallpaper targets up to 60 fps during fast playback and gestures, and up to 30 fps during slow playback. Lively's **Customize → Animation frame limit** lets you cap both. Actual frame rate depends on the PC.
+The sky fills the display, including **3840 × 2160 UHD**. Automatic detail selects the high-resolution sky faces for large displays and closer views. **Sky settings → Sky detail** also offers full detail and a lightweight mode.
+
+Use **Sky settings → Background motion** to control how often Sidereal redraws the sky between interactions. Choose **Eco** for lower GPU use on a laptop. The table shows target rates at 1× zoom, with a 60 fps limit.
+
+| Mode | Real time | 1 minute per second | Fast playback and Season sweep |
+| --- | ---: | ---: | ---: |
+| Adaptive (default) | 1 fps | 5 fps | Up to 60 fps, or 30 with the controls hidden |
+| Eco | 1 fps | 2 fps | Up to 15 fps |
+| Smooth | 30 fps | 30 fps | Up to 60 fps |
+
+Adaptive and Eco refresh more often as you zoom in. Eco can make sky motion look less continuous. All three modes keep the selected time speed and image detail. Dragging, zooming and moving to a target wake the renderer immediately. Lively's **Customize → Animation frame limit** caps the rate in every mode. Pausing time stops automatic sky updates. Sidereal also stops rendering when Lively pauses it or the browser hides the page.
 
 **Sky settings → Taskbar clearance** defaults to **Auto-detect**. On the desktop, Sidereal scales the reported work area to the wallpaper and leaves a screen-height-based margin when a bottom taskbar could cover the controls. This also works when Lively reports the whole screen as available. Select a fixed clearance to adjust the spacing on a particular workstation, or **0 px** to place the controls at the screen edge.
 

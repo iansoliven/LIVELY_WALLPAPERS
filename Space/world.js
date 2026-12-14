@@ -73,7 +73,9 @@ const Sky = (() => {
   const lineGroups = ATLAS.filter((o) => o.figure).map((object) => ({
     object, nodes: object.figure.nodes.map((node) => positions.get(node[2])), paths: object.figure.paths,
   }));
-  let visibleSegments = [], lastFigure = null;
+  let visibleSegments = [], lastFigure = null, markersHidden = true;
+  let hadLines = false;
+  const bodyBounds = [];
   function markerRank(obj) {
     if (obj.body) return 0;
     if (obj.kind === "Star") return obj.magnitude + 1;
@@ -372,6 +374,14 @@ const Sky = (() => {
     $("markers").append(fragment);
   }
   function updateMarkers(state, highlighted) {
+    if (!state.labels || state.quiet) {
+      if (!markersHidden) {
+        for (const el of pins.values()) el.hidden = true;
+        markersHidden = true;
+      }
+      return null;
+    }
+    markersHidden = false;
     const boxes = [],
       rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     const featureEl = $("feature");
@@ -386,10 +396,7 @@ const Sky = (() => {
       const el = pins.get(obj.id),
         p = positions.get(obj.id),
         active = obj === highlighted;
-      let screen =
-        state.labels && !state.study && !state.quiet && visibility(state, p)
-          ? project(p.local)
-          : null;
+      let screen = visibility(state, p) ? project(p.local) : null;
       if (
         screen &&
         (screen.x < rem ||
@@ -426,36 +433,33 @@ const Sky = (() => {
     }
     return selectedAnchor;
   }
-  function drawBodies(state) {
+  const radii = {
+    sun: 695700,
+    moon: 1737,
+    mercury: 2440,
+    venus: 6052,
+    mars: 3390,
+    jupiter: 69911,
+    saturn: 58232,
+    uranus: 25362,
+    neptune: 24622,
+  };
+  function drawBodies(state, lines) {
     const sun = positions.get("sun").local;
     for (const obj of bodies) {
       const p = positions.get(obj.id),
         s = project(p.local);
-      if (
-        !s ||
-        !visibility(state, p) ||
-        s.x < -140 ||
-        s.x > width + 140 ||
-        s.y < -140 ||
-        s.y > height + 140
-      )
-        continue;
-      const radii = {
-        sun: 695700,
-        moon: 1737,
-        mercury: 2440,
-        venus: 6052,
-        mars: 3390,
-        jupiter: 69911,
-        saturn: 58232,
-        uranus: 25362,
-        neptune: 24622,
-      };
+      if (!s || !visibility(state, p)) continue;
+      const opacity =
+        obj.id === "sun" ? 1 : obj.id === "moon" ? 1 - daylight * 0.54 : Math.pow(1 - daylight, 2);
+      if (!opacity) continue;
       const angular = Math.asin(Math.min(0.95, radii[obj.id] / (149597870.7 * p.distance)));
       const r = Math.max(
         obj.id === "uranus" || obj.id === "neptune" ? 0.95 : 1.65,
         (Math.tan(angular) * focal) / s.depth,
       );
+      const halo = obj.id === "moon" ? r : Math.max(4.5, r * (obj.id === "sun" ? 3.2 : 2.4));
+      if (s.x < -halo || s.x > width + halo || s.y < -halo || s.y > height + halo) continue;
       const warm =
         obj.id === "sun"
           ? "#fff5cb"
@@ -466,10 +470,12 @@ const Sky = (() => {
               : "#e8e1d4";
       ctx.save();
       ctx.translate(s.x, s.y);
-      ctx.globalAlpha =
-        obj.id === "sun" ? 1 : obj.id === "moon" ? 1 - daylight * 0.54 : Math.pow(1 - daylight, 2);
+      ctx.globalAlpha = opacity;
+      if (!lines) {
+        const pad = Math.ceil(halo) + 2;
+        bodyBounds.push([Math.floor(s.x) - pad, Math.floor(s.y) - pad, 2 * pad, 2 * pad]);
+      }
       if (obj.id !== "moon") {
-        const halo = Math.max(4.5, r * (obj.id === "sun" ? 3.2 : 2.4));
         const g = ctx.createRadialGradient(0, 0, 0, 0, 0, halo);
         g.addColorStop(0, warm + "b0");
         g.addColorStop(1, warm + "00");
@@ -525,8 +531,13 @@ const Sky = (() => {
     lastFigure = focus;
     lastLines = now;
     visibleSegments = [];
-    ctx.clearRect(0, 0, width, height);
-    if (state.lines && !state.quiet) {
+    const lines = state.lines && !state.quiet && (daylight < 1 || focus !== null);
+    // With the guides off only planets, the Sun and Moon can leave pixels behind.
+    if (lines || hadLines) ctx.clearRect(0, 0, width, height);
+    else for (const rect of bodyBounds) ctx.clearRect(...rect);
+    bodyBounds.length = 0;
+    hadLines = lines;
+    if (lines) {
       for (const group of lineGroups) {
         const nodes = group.nodes.map(({ local }) => {
           const depth = dot(local, forward);
@@ -551,7 +562,9 @@ const Sky = (() => {
         ctx.stroke();
       }
     }
-    drawBodies(state);
+    drawBodies(state, lines);
+    const hidden = !lines && !bodyBounds.length;
+    if (ctx.canvas.hidden !== hidden) ctx.canvas.hidden = hidden;
   }
   function constellationAt(state, x, y) {
     if (!visibleSegments.length || !state.labels || !state.lines || state.quiet || state.study || daylight > 0.98 ||
